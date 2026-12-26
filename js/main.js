@@ -1,4 +1,4 @@
-// Spielablauf: Start → Problem und Auswahl → Zuschauen → Ergebnis → … → Ziel mit Quiz → Stammbaum
+// Spielablauf: Start → Problem und Auswahl → Spielrunde → Verwandlung → … → Ziel mit Quiz → Stammbaum
 {
   const $ = id => document.getElementById(id), app = $('app'), KEY = 'blubb-1';
   const UI = {
@@ -16,18 +16,14 @@
   const scene = k => { if (k !== sceneNow) { $('scene').innerHTML = drawScene(k); sceneNow = k; } };
 
   // Jeder Bildschirm bekommt eine Nummer. So bricht ein Wechsel laufende Runden ab.
-  let spoken = '';
-  const tell = t => { spoken = t; Sound.say(t); };
   function show(cls, html) {
-    run++; Sound.stop(); app.className = cls;
-    $('scene').className = cls === 'watch' && /walk|grow/.test(TREE[S.at].mode) ? 'up' : '';
+    run++; app.className = cls;
+    $('scene').className = cls === 'play' && /walk|grow/.test(TREE[S.at].mode) ? 'up' : '';
     app.innerHTML = `<nav><button id="b-tree" class="ico" aria-label="Stammbaum">${UI.tree}</button><span id="when"></span><button id="b-sound" class="ico" aria-label="Ton an oder aus" aria-pressed="${S.sound}">${S.sound ? UI.speak : UI.mute}</button></nav>${html}`;
     $('b-tree').onclick = () => { Sound.tap(); openTree(); };
     $('b-sound').onclick = () => { Sound.on = S.sound = !S.sound; $('b-sound').innerHTML = S.sound ? UI.speak : UI.mute; $('b-sound').setAttribute('aria-pressed', S.sound); save(); };
-    app.querySelectorAll('.again').forEach(b => b.onclick = () => Sound.say(spoken));
     app.scrollTop = 0; return run;
   }
-  const again = `<button class="again ico" aria-label="Noch einmal vorlesen">${UI.speak}</button>`;
   const hero = (k, x = '') => `<div class="hero ${TREE[k].mode} ${x}">${drawArt(k)}</div>`;
 
   function start() {
@@ -35,62 +31,72 @@
     show('start', `<header><h1>Blubb und die Ur-Ur-Enkel</h1><p>Aus einem winzigen Bakterium werden Tiere und Pflanzen.</p></header>${hero('bakt')}
       <div class="row"><button id="go" class="big">${S.played && S.at !== 'bakt' ? 'Weiter spielen' : 'Los geht’s!'}</button>${S.played && S.at !== 'bakt' ? '<button id="new" class="big plain">Von vorne</button>' : ''}</div>
       <button id="adult" class="link">Für Erwachsene</button>`);
-    $('go').onclick = () => { Sound.tap(); S.played = true; save(); TREE[S.at].o ? round(S.at === 'bakt') : finish(); };
-    if ($('new')) $('new').onclick = () => { Sound.tap(); S.at = 'bakt'; save(); round(true); };
+    $('go').onclick = () => { Sound.tap(); S.played = true; save(); TREE[S.at].o ? round() : finish(); };
+    if ($('new')) $('new').onclick = () => { Sound.tap(); S.at = 'bakt'; save(); round(); };
     $('adult').onclick = adults;
   }
 
-  function round(intro, tried = []) {
+  function round(tried = []) {
     const n = TREE[S.at]; scene(n.scene);
-    show('round', `${hero(S.at)}<section><div class="ask">${again}<h2>${n.q}</h2></div>
-      <div class="cards" role="group" aria-label="Eigenschaften">${n.o.map((o, i) => `<button class="card" data-i="${i}" aria-pressed="false" ${tried.includes(i) ? 'disabled' : ''}>${drawIcon(o.i)}<b>${o.t}</b><span>${tried.includes(i) ? 'Hat hier nicht geholfen.' : o.d}</span></button>`).join('')}</div>
-      <button id="go" class="big" disabled>Tippe auf ein Bild</button></section>`);
+    show('round', `${hero(S.at)}<section><h2>${n.q}</h2>
+      <div class="cards" role="group" aria-label="Eigenschaften">${n.o.map((o, i) => `<button class="card" data-i="${i}" ${tried.includes(i) ? 'disabled' : ''}>${drawIcon(o.i)}<b>${o.t}</b></button>`).join('')}</div></section>`);
     $('when').textContent = since(n.t);
-    const first = intro && S.at === 'bakt' ? 'Hallo! Ich bin Blubb, ein winziges Bakterium. ' : '';
-    tell(first + n.q + ' Such dir ein Bild aus.');
-    let sel = -1;
+    const me = run;
     app.querySelectorAll('.card').forEach(b => b.onclick = () => {
-      sel = +b.dataset.i; Sound.tap();
-      app.querySelectorAll('.card').forEach(x => x.setAttribute('aria-pressed', x === b));
-      $('go').disabled = false; $('go').textContent = 'Zuschauen!';
-      Sound.say(n.o[sel].t + '. ' + n.o[sel].d);
+      if (app.querySelector('.picked')) return;
+      Sound.tap(); b.classList.add('picked'); setTimeout(() => { if (me === run) play(+b.dataset.i, tried); }, 420);
     });
-    $('go').onclick = () => { if (sel >= 0) { Sound.tap(); watch(sel, tried); } };
   }
 
-  async function watch(i, tried) {
-    const from = S.at, n = TREE[from], o = n.o[i];
-    const me = show('watch', `<canvas id="cv" role="img" aria-label="Viele Lebewesen. Du siehst, wer mehr Kinder bekommt."></canvas>
-      <h2>Wer bekommt mehr Kinder?</h2>
-      <div class="tally"><div><span class="pic">${drawIcon(o.i)}</span><b>mit</b><i id="c1"></i><strong id="n1"></strong></div><div><span class="pic none">${drawIcon(o.i)}</span><b>ohne</b><i id="c0"></i><strong id="n0"></strong></div><div class="time"><u></u></div></div>`);
-    $('b-tree').hidden = true;
-    const u = app.querySelector('.time u');
-    $('when').textContent = 'Viel Zeit vergeht …';
-    tell(`Nur zwei haben: ${o.t}. Schau genau hin! Wer bekommt mehr Kinder?`);
-    u.style.animationDuration = SIM_MS + 'ms';
-    const dots = (el, k) => { el.innerHTML = '<s></s>'.repeat(k); };
-    dots($('c1'), 2); dots($('c0'), 8); $('n1').textContent = 2; $('n0').textContent = 8;
-    await runSim($('cv'), from, o, (a, b) => { dots($('c1'), a); dots($('c0'), b); $('n1').textContent = a; $('n0').textContent = b; }, () => me === run);
+  async function play(i, tried, easy) {
+    const from = S.at, n = TREE[from], o = n.o[i], plant = n.mode === 'grow';
+    const me = show('play', `<canvas id="cv" role="img" aria-label="Spielfeld. Steuern mit Finger, Maus oder Pfeiltasten. Leertaste für die Kraft."></canvas>
+      <div class="tally"><span class="pic">${drawIcon(o.i)}</span><i id="c1"></i><span class="pic none">${drawIcon(o.i)}</span><strong id="n0"></strong><div class="time"><u></u></div></div>
+      <p class="how">${plant ? 'Tippe schnell!' : 'Führe deine Familie!'}</p>
+      <button id="power" aria-label="Kraft einsetzen: ${o.t}">${drawIcon(o.i)}</button>`);
+    $('b-tree').hidden = true; $('when').textContent = `Mach ${GOAL} daraus!`;
+    const pw = $('power'), bar = app.querySelector('.time u'); let full;
+    const ui = {
+      power: pw, time: v => { bar.style.transform = `scaleX(${1 - v})`; },
+      count: (a, b) => { $('c1').innerHTML = Array.from({ length: GOAL }, (_, k) => `<s class="${k < a ? 'on' : ''}"></s>`).join(''); $('n0').textContent = b; },
+      charge: v => { pw.style.setProperty('--c', v * 360 + 'deg'); if (full !== (v === 1)) { full = v === 1; pw.classList.toggle('ready', full); } },
+    };
+    const size = await runGame($('cv'), from, o, ui, () => me === run, easy);
     if (me !== run) return;
-    o.to ? win(o) : miss(o, [...tried, i]);
+    if (!o.to) miss(o, [...tried, i]); else if (size >= (easy ? 4 : GOAL - 3)) hatch(o); else almost(i, tried);
+  }
+
+  // Verwandlung: dreimal antippen
+  function hatch(o) {
+    let left = 3; const old = S.at;
+    show('hatch', `<h2>Tippe mich an!</h2><button id="egg">${drawArt(old)}</button><div class="pips"><s></s><s></s><s></s></div>`);
+    const me = run, egg = $('egg'); egg.focus({ preventScroll: true });
+    egg.onclick = () => {
+      if (!left) return; left--; app.querySelectorAll('.pips s')[2 - left].className = 'on'; Sound.baby((3 - left) * 4);
+      egg.classList.remove('hit'); void egg.offsetWidth; egg.classList.add('hit'); egg.style.setProperty('--z', 1 + (3 - left) * .12);
+      if (!left) { egg.classList.add('flash'); setTimeout(() => { if (me === run) win(o); }, 520); }
+    };
   }
 
   function win(o) {
-    const from = S.at; S.at = o.to; if (!S.found.includes(o.to)) S.found.push(o.to); save();
+    S.at = o.to; if (!S.found.includes(o.to)) S.found.push(o.to); save();
     const n = TREE[o.to]; scene(n.scene);
-    const heir = rnd(['Die Kinder haben das geerbt.', 'Die Kinder bekamen das auch.', 'So wurden es immer mehr.']);
-    show('reveal', `<div class="morph"><div class="was">${drawArt(from)}</div>${hero(o.to, 'pop')}</div>
-      <section><div class="ask">${again}<h2>${n.n}</h2></div><p class="why"><span class="pic">${drawIcon(o.i)}</span><span>${o.r} ${heir}</span></p><p>${n.fact}</p><button id="go" class="big">Weiter</button></section>`);
+    show('reveal', `<button class="morph" aria-label="${n.n} antippen">${hero(o.to, 'pop')}</button>
+      <section><h2>${n.n}</h2><p class="why"><span class="pic">${drawIcon(o.i)}</span><span>${o.r}</span></p><p>${n.fact}</p><button id="go" class="big">Weiter</button></section>`);
     $('when').textContent = since(n.t); Sound.yes();
-    tell(`Viele, viele Ur-Enkel später: ${n.n}! ${o.r} ${heir} ${n.fact}`);
+    const m = app.querySelector('.morph'); m.onclick = () => { Sound.boing(); m.classList.remove('hop'); void m.offsetWidth; m.classList.add('hop'); };
     $('go').onclick = () => { Sound.tap(); n.o ? round() : quiz(); };
   }
 
   function miss(o, tried) {
-    show('reveal', `<div class="morph">${hero(S.at)}</div><section><div class="ask">${again}<h2>Es hat sich wenig verändert.</h2></div><p class="why"><span class="pic">${drawIcon(o.i)}</span><span>${o.why}</span></p><p>Nicht alles hilft überall. Probier etwas anderes!</p><button id="go" class="big">Noch mal wählen</button></section>`);
+    show('reveal', `<div class="morph">${hero(S.at)}</div><section><h2>Das hat nicht geholfen.</h2><p class="why"><span class="pic">${drawIcon(o.i)}</span><span>${o.why}</span></p><button id="go" class="big">Neu wählen</button></section>`);
     $('when').textContent = since(TREE[S.at].t); Sound.hm();
-    tell(`Es hat sich wenig verändert. ${o.why} Nicht alles hilft überall. Probier etwas anderes!`);
-    $('go').onclick = () => { Sound.tap(); round(false, tried); };
+    $('go').onclick = () => { Sound.tap(); round(tried); };
+  }
+
+  function almost(i, tried) {
+    show('reveal', `<div class="morph">${hero(S.at)}</div><section><h2>Fast geschafft!</h2><p>Sammle mehr und nutze deine Kraft.</p><p class="why"><span class="pic">${drawIcon(TREE[S.at].o[i].i)}</span><span>Tippe auf den großen runden Knopf.</span></p><button id="go" class="big">Noch einmal!</button></section>`);
+    $('go').onclick = () => { Sound.tap(); play(i, tried, true); };
   }
 
   // Drei kurze Fragen: Wer lebte früher? Alle Paare stammen vom gerade gespielten Weg.
@@ -101,16 +107,15 @@
     qs.sort(() => Math.random() - .5);
     const ask = () => {
       const [a, b] = qs[done], pair = Math.random() < .5 ? [a, b] : [b, a];
-      show('quiz', `<div class="ask">${again}<h2>Wer war früher da?</h2></div><div class="stars">${[0, 1, 2].map(i => `<span class="${i < done ? 'on' : ''}">${UI.star}</span>`).join('')}</div>
+      show('quiz', `<div class="ask"><h2>Wer war früher da?</h2></div><div class="stars">${[0, 1, 2].map(i => `<span class="${i < done ? 'on' : ''}">${UI.star}</span>`).join('')}</div>
         <div class="pair">${pair.map(k => `<button data-k="${k}">${drawArt(k)}<b>${TREE[k].n}</b></button>`).join('')}</div><p id="hint" aria-live="polite"></p>`);
-      tell('Wer war früher da? ' + pair.map(k => TREE[k].n).join(' oder ') + '?');
       const me = run;
       app.querySelectorAll('.pair button').forEach(x => x.onclick = () => {
-        if (x.dataset.k !== a) { x.classList.remove('no'); void x.offsetWidth; x.classList.add('no'); x.disabled = true; Sound.hm(); $('hint').textContent = 'Fast! Schau noch mal.'; Sound.say('Fast! Schau noch mal.'); return; }
+        if (x.dataset.k !== a) { x.classList.remove('no'); void x.offsetWidth; x.classList.add('no'); x.disabled = true; Sound.hm(); $('hint').textContent = 'Fast! Schau noch mal.'; return; }
         app.querySelectorAll('.pair button').forEach(y => { y.disabled = true; }); x.classList.add('yes');
         done++; app.querySelectorAll('.stars span')[done - 1].classList.add('on'); Sound.yes();
-        $('hint').textContent = `Richtig! ${TREE[a].n} war zuerst da.`; Sound.say(`Richtig! ${TREE[a].n} war zuerst da.`);
-        setTimeout(() => { if (me === run) done < 3 ? ask() : finish(); }, 2600);
+        $('hint').textContent = `Richtig! ${TREE[a].n} war zuerst da.`;
+        setTimeout(() => { if (me === run) done < 3 ? ask() : finish(); }, 1500);
       });
     };
     ask();
@@ -118,15 +123,14 @@
 
   function finish() {
     const n = TREE[S.at], way = pathTo(S.at); scene(n.scene);
-    show('finish', `<div class="ask">${again}<h2>Geschafft! ${n.n}</h2></div>${hero(S.at)}
+    show('finish', `<div class="ask"><h2>Geschafft! ${n.n}</h2></div>${hero(S.at)}
       <section><p>Das ist dein Weg. Am Anfang war Blubb!</p><ol class="way">${way.map(k => `<li title="${TREE[k].n}">${drawArt(k)}<span>${TREE[k].n}</span></li>`).join('')}</ol>
       <p class="count">${UI.star} Du hast ${ends()} von ${ENDS.length} Zielen entdeckt.</p>
       <div class="row"><button id="go" class="big">Neuen Weg suchen</button><button id="new" class="big plain">Von vorne</button></div></section>`);
     $('when').textContent = 'heute';
    
-    tell(`Geschafft! ${n.n}. Das ist dein Weg. Am Anfang war Blubb! Du hast ${ends()} von ${ENDS.length} Zielen entdeckt.`);
     $('go').onclick = () => { Sound.tap(); openTree(); };
-    $('new').onclick = () => { Sound.tap(); S.at = 'bakt'; save(); round(true); };
+    $('new').onclick = () => { Sound.tap(); S.at = 'bakt'; save(); round(); };
   }
 
   // Stammbaum: unten Blubb, oben die Lebewesen von heute
@@ -138,7 +142,7 @@
   })('bakt', 0);
   const TW = leaf * LW, TH = (deep + 1) * RH; for (const k in pos) pos[k].y = TH - RH / 2 - pos[k].d * RH;
   function openTree() {
-    Sound.stop(); const way = pathTo(S.at), box = $('tree');
+    const way = pathTo(S.at), box = $('tree');
     const edges = Object.keys(TREE).filter(k => TREE[k].from).sort((a, b) => way.includes(a) - way.includes(b)).map(k => {
       const a = pos[TREE[k].from], b = pos[k], on = way.includes(k), seen = S.found.includes(k);
       return `<path d="M${a.x} ${a.y}C${a.x} ${a.y - 70} ${b.x} ${b.y + 78} ${b.x} ${b.y}" stroke="${on ? '#ffd23f' : seen ? '#b98352' : '#6d5a78'}" stroke-width="${on ? 13 : seen ? 10 : 6}" ${seen ? '' : 'stroke-dasharray="1 15"'}/>`;
@@ -152,26 +156,26 @@
     sc.scrollLeft = h.x - sc.clientWidth / 2; sc.scrollTop = h.y - sc.clientHeight / 2;
     $('t-x').onclick = () => { Sound.tap(); closeTree(); }; $('t-x').focus();
     box.querySelectorAll('.map button').forEach(b => b.onclick = () => { Sound.tap(); nodeSheet(b.dataset.k); });
-    Sound.say('Das ist der Stammbaum des Lebens. Alle sind miteinander verwandt. Tippe auf ein Lebewesen.');
+   
   }
-  const closeTree = () => { $('tree').hidden = true; app.inert = false; Sound.stop(); };
+  const closeTree = () => { $('tree').hidden = true; app.inert = false; };
   function sheet(html, label) {
     const s = $('sheet'); s.innerHTML = `<div role="dialog" aria-modal="true" aria-label="${label}">${html}</div>`; s.hidden = false; $('tree').inert = true; if ($('tree').hidden) app.inert = true;
     s.onclick = ev => { if (ev.target === s) closeSheet(); }; $('s-x').onclick = () => { Sound.tap(); closeSheet(); }; $('s-x').focus();
   }
-  function closeSheet() { $('sheet').hidden = true; $('tree').inert = false; if ($('tree').hidden) app.inert = false; Sound.stop(); }
+  function closeSheet() { $('sheet').hidden = true; $('tree').inert = false; if ($('tree').hidden) app.inert = false; }
   function nodeSheet(k) {
     const n = TREE[k], left = (n.o || []).filter(o => o.to && !S.found.includes(o.to)).length;
     sheet(`<div class="hero">${drawArt(k)}</div><h2>${n.n}</h2><p>${n.fact}</p><p class="small">${ENDS.includes(k) ? 'Gibt es heute noch. ' : ''}Zuerst da: ungefähr ${since(n.t)}.</p>
       <div class="row">${n.o ? `<button id="s-go" class="big">${left ? 'Hier neu abbiegen' : 'Ab hier spielen'}</button>` : ''}<button id="s-x" class="big plain">Zu</button></div>`, n.n);
-    Sound.say(n.n + '. ' + n.fact);
+   
     if ($('s-go')) $('s-go').onclick = () => { Sound.tap(); S.at = k; S.played = true; save(); closeSheet(); closeTree(); round(); };
   }
   function adults() {
     sheet(`<h2>Für Erwachsene</h2><p>Das Spiel zeigt die drei Schritte der natürlichen Auslese: Es gibt Unterschiede. Was zur Umwelt passt, führt zu mehr Nachwuchs. Der Nachwuchs erbt es.</p>
       <p>Gut zum Nachfragen: „Warum hat das geholfen?“ und „Würde das woanders auch helfen?“</p>
-      <p>Was wir vereinfachen: In Wirklichkeit wählt niemand Eigenschaften aus, sie entstehen durch Zufall. Einzelne Tiere verwandeln sich nicht, und zwischen zwei Bildern liegen Millionen Jahre mit vielen kleinen Schritten. Kein Lebewesen ist das „Ziel“. Der Mensch ist nur einer von vielen Zweigen. Die Jahreszahlen sind gerundet.</p>
-      <p>Alles wird vorgelesen, wenn das Gerät eine deutsche Stimme hat. Der Spielstand bleibt nur in diesem Browser. Es gibt keine Werbung und keine Datensammlung.</p>
+      <p>Was wir vereinfachen: In Wirklichkeit wählt niemand Eigenschaften aus, sie entstehen durch Zufall. Einzelne Tiere verwandeln sich nicht, Geschick beim Sammeln ist Spielspaß, und zwischen zwei Bildern liegen Millionen Jahre mit vielen kleinen Schritten. Kein Lebewesen ist das „Ziel“. Der Mensch ist nur einer von vielen Zweigen. Die Jahreszahlen sind gerundet.</p>
+      <p>Gesteuert wird mit Finger, Maus oder Pfeiltasten, die Leertaste löst die Kraft aus. Die Texte sind kurz, das Spiel klappt aber auch nur mit den Bildern. Der Spielstand bleibt nur in diesem Browser. Es gibt keine Werbung und keine Datensammlung.</p>
       <div class="row"><button id="s-reset" class="big plain">Spielstand löschen</button><button id="s-x" class="big">Alles klar</button></div>`, 'Für Erwachsene');
     let sure = false;
     $('s-reset').onclick = () => { if (!sure) { sure = true; $('s-reset').textContent = 'Wirklich löschen?'; return; } S = { at: 'bakt', found: ['bakt'], sound: S.sound, played: false }; save(); closeSheet(); start(); };
