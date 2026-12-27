@@ -13,6 +13,15 @@ const BODY = {
   flieger: { f: [160, 95], m: [100, 104], t: [14, 104], b: [110, 88], r: [44, 20] }, alge: { f: [100, 134], m: [100, 138], t: [60, 160], b: [100, 60], r: [40, 40] },
   moos: { f: [98, 142], m: [100, 146], t: [24, 160], b: [100, 104], r: [82, 40] }, farn: { f: [100, 150], m: [100, 152], t: [66, 170], b: [100, 116], r: [32, 32] },
   samen: { f: [100, 94], m: [100, 96], t: [66, 120], b: [100, 56], r: [34, 34] },
+  qualle: { f: [100, 82], m: [100, 84], t: [60, 140], b: [100, 38], r: [74, 46] }, koralle: { f: [100, 138], m: [100, 130], t: [50, 170], b: [100, 70], r: [62, 56] },
+  hai: { f: [156, 88], m: [104, 106], t: [36, 106], b: [104, 72], r: [82, 38] }, frosch: { f: [100, 46], m: [100, 126], t: [48, 146], b: [100, 96], r: [60, 48] },
+  schild: { f: [162, 100], m: [84, 104], t: [24, 142], b: [86, 60], r: [64, 48] }, pinguin: { f: [100, 72], m: [100, 124], t: [50, 160], b: [100, 80], r: [58, 60] },
+  eule: { f: [100, 76], m: [100, 126], t: [50, 160], b: [100, 80], r: [60, 58] }, wal: { f: [162, 100], m: [108, 116], t: [40, 84], b: [108, 64], r: [84, 44] },
+  fleder: { f: [100, 78], m: [100, 126], t: [74, 150], b: [100, 104], r: [34, 40] }, mensch: { f: [100, 72], m: [100, 134], t: [66, 144], b: [100, 114], r: [36, 32] },
+  schimp: { f: [100, 70], m: [100, 144], t: [54, 154], b: [100, 114], r: [44, 40] }, spinne: { f: [100, 116], m: [100, 120], t: [66, 70], b: [100, 60], r: [48, 46] },
+  falter: { f: [100, 64], m: [100, 104], t: [60, 150], b: [100, 80], r: [76, 56] }, biene: { f: [148, 94], m: [86, 116], t: [34, 120], b: [90, 80], r: [62, 44] },
+  tanne: { f: [100, 108], m: [100, 112], t: [44, 152], b: [100, 50], r: [62, 56] }, apfel: { f: [100, 88], m: [100, 84], t: [56, 130], b: [100, 30], r: [72, 60] },
+  sonnen: { f: [100, 66], m: [100, 70], t: [58, 120], b: [100, 36], r: [50, 48] },
 };
 // Ein Kartenbild verkleinert an eine Stelle setzen
 const put = (k, x, y, size, deg = 0) => `<g transform="translate(${x} ${y}) rotate(${deg}) scale(${size / 200}) translate(-100 -100)">${ICON[k]()}</g>`;
@@ -53,7 +62,6 @@ const GEAR = {
   zapfen: a => ({ f: [[42, 62], [158, 62], [52, 130], [148, 130]].map(([x, y]) => put('zapfen', x, y, 54)).join('') }),
   apfel: a => ({ f: [[42, 62], [158, 62], [52, 130], [148, 130]].map(([x, y]) => put('apfel', x, y, 52)).join('') }),
   bluete: a => ({ f: [[36, 58], [164, 58], [100, 6]].map(([x, y]) => put('bluete', x, y, 74)).join('') }),
-  // Eigenschaften, die im jeweiligen Level nicht helfen
   farbe: a => ({ f: around(9, a, .8, (x, y, w, i) => c(x, y, 10, ['#f0523d', '#2f8fd8', '#46bf64', '#ffd23f', '#a05fd6'][i % 5])) }),
   winzig: () => ({ z: .6 }),
   riesig: () => ({ z: 1.5 }),
@@ -63,29 +71,90 @@ const GEAR = {
 };
 const gearOf = (from, i) => GEAR[i](BODY[from], from);
 // Größerer Ausschnitt, damit Flügel und Schwänze Platz haben
-const WIDE = 'viewBox="-50 -50 300 300"';
-const wide = (inner, x = '') => `<svg xmlns="http://www.w3.org/2000/svg" ${WIDE} ${x}>${inner}</svg>`;
-const sized = (g, s) => g.z ? `<g transform="translate(100 100) scale(${g.z}) translate(-100 -100)">${s}</g>` : s;
-function drawGeared(from, i) { const g = gearOf(from, i); return wide(sized(g, `<g class="back">${g.b || ''}</g>${ART[from]()}${g.f || ''}`), 'overflow="visible" aria-hidden="true"'); }
+const wide = (inner, x = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 300 300" ${x}>${inner}</svg>`;
+// Mehrere Gene an einem Körper: back bewegt sich hinter dem Tier, main ist der Rest
+function layers(from, genes) {
+  const gs = genes.map(i => gearOf(from, i)), z = Math.max(.55, Math.min(1.6, gs.reduce((m, g) => m * (g.z || 1), 1)));
+  const sized = s => z === 1 ? s : `<g transform="translate(100 100) scale(${z}) translate(-100 -100)">${s}</g>`;
+  const back = gs.map(g => g.b || '').join('');
+  return { back: back && sized(back), main: sized(ART[from]() + gs.map(g => g.f || '').join('')) };
+}
+const drawWith = (from, genes) => { const g = layers(from, genes); return wide(`<g class="back">${g.back}</g>${g.main}`, 'overflow="visible" aria-hidden="true"'); };
 
-// Was die Kraft-Taste macht
-const ACT = {
-  geissel: 'dash', glocke: 'dash', stab: 'dash', flossen: 'dash', luft: 'dash', lunge: 'dash',
-  arme: 'grab', hand: 'grab', ruessel: 'grab', leitung: 'grab', bluete: 'grab',
-  sonne: 'make', nacht: 'make', samen: 'make', zapfen: 'make', apfel: 'make',
-  team: 'guard', haus: 'guard', panzer: 'guard', ei: 'guard', fell: 'guard', feder: 'guard', wachs: 'guard',
-  sprung: 'air', fluegel: 'air', flughaut: 'air', klettern: 'air',
-  kopf: 'snap', zaehne: 'snap', gehirn: 'stone', faden: 'web', gross: 'big',
+// ---- Die Gene. Kein Gen ist falsch: Jedes hat Stärken und Schwächen, und das Wetter, die Jäger und das Futter entscheiden.
+// spd Tempo · reach Reichweite · up Hunger · eff Nutzen vom Futter · love so früh gibt es Kinder (kleiner = früher)
+// hide wird übersehen (minus = fällt auf) · arm übersteht Bisse · air weicht aus · scare erschreckt Jäger
+// cold, dry, dark Schutz bei Kälte, Hitze, Dunkelheit · light Futter aus Licht · twin Zwillinge · grip Halt im Sturm
+const GENE = {
+  geissel: { n: 'Schwänzchen', act: 'dash', verb: 'Flitzen', spd: 1.22, up: 1.15, grip: 1 },
+  sonne: { n: 'Sonnen-Kraft', act: 'make', verb: 'Licht tanken', light: .026, hide: -.2 },
+  gross: { n: 'Groß', act: 'big', verb: 'Groß machen', arm: .7, reach: 1.15, up: 1.08, spd: .95, cold: .6 },
+  riesig: { n: 'Riesig', act: 'big', verb: 'Aufblasen', arm: .85, reach: 1.25, up: 1.15, spd: .88, cold: 1, hide: -.1 },
+  winzig: { n: 'Winzig', act: 'hide', verb: 'Verstecken', hide: .75, up: .62, reach: .95, spd: 1.05 },
+  farbe: { n: 'Bunte Punkte', act: 'flash', verb: 'Schillern', scare: .85, love: .72, spd: 1.04 },
+  dunkel: { n: 'Winter-Schlaf', act: 'sleep', verb: 'Schlafen', up: .5, cold: 1, spd: .95, hide: .3 },
+  schnecke: { n: 'Schnecken-Haus', act: 'guard', verb: 'Einziehen', arm: .85, dry: 1, spd: .88, up: .65 },
+  team: { n: 'Team', act: 'guard', verb: 'Zusammen halten', arm: .6, cold: .7, reach: 1.12, scare: .15 },
+  arme: { n: 'Fang-Arme', act: 'grab', verb: 'Angeln', reach: 1.2, spd: .92, grip: 1, up: 1.08 },
+  panzer: { n: 'Panzer', act: 'guard', verb: 'Einziehen', arm: .92, dry: .6, spd: .92, up: .75 },
+  fell: { n: 'Fell', act: 'guard', verb: 'Kuscheln', cold: 1, dry: -.3, arm: .35, love: .84, up: .9 },
+  feder: { n: 'Federn', act: 'dash', verb: 'Flattern', cold: .8, love: .92, spd: 1.04, air: .12 },
+  fluegel: { n: 'Flügel', act: 'air', verb: 'Fliegen', air: .55, spd: 1.1, up: 1.15 },
+  flossen: { n: 'Flossen', act: 'dash', verb: 'Paddeln', spd: 1.2, land: .95, grip: 1, dry: -.2, love: .92 },
+  nacht: { n: 'Nacht-Augen', act: 'grab', verb: 'Umschauen', dark: 1, reach: 1.1 },
+  zaehne: { n: 'Scharfe Zähne', act: 'snap', verb: 'Zubeißen', eff: 1.6, arm: .55 },
+  sprung: { n: 'Spring-Beine', act: 'air', verb: 'Springen', air: .5, spd: 1.06, up: 1.05 },
+  gehirn: { n: 'Schlauer Kopf', act: 'stone', verb: 'Werfen', reach: 1.15, dark: .6, cold: .5, dry: .5, scare: .3, up: 1.12 },
+  hand: { n: 'Greif-Hände', act: 'grab', verb: 'Greifen', reach: 1.16, grip: 1, up: 1.03 },
+  faden: { n: 'Spinn-Fäden', act: 'web', verb: 'Netz bauen', reach: 1.2, spd: .96, grip: 1, hide: .2 },
+  ruessel: { n: 'Rüssel', act: 'grab', verb: 'Schlürfen', eff: 1.15, reach: 1.05 },
+  ei: { n: 'Harte Eier', act: 'guard', verb: 'Ins Ei', twin: .5, dry: .8, spd: .97, arm: .3 },
+  kopf: { n: 'Ein Kopf', act: 'snap', verb: 'Schnappen', reach: 1.12, spd: 1.08, dark: .4 },
+  glocke: { n: 'Schwimm-Glocke', act: 'dash', verb: 'Pumpen', spd: 1.2, hide: .15, grip: 1 },
+  haus: { n: 'Kalk-Haus', act: 'guard', verb: 'Ins Haus', arm: .92, spd: .9, up: .7 },
+  stab: { n: 'Rücken-Stab', act: 'dash', verb: 'Lossausen', spd: 1.15, reach: 1.03 },
+  lunge: { n: 'Lunge und Beine', act: 'dash', verb: 'Krabbeln', dry: 1, spd: 1.1 },
+  luft: { n: 'Luft-Löcher', act: 'dash', verb: 'Durchatmen', dry: .8, spd: 1.12 },
+  flughaut: { n: 'Flug-Haut', act: 'air', verb: 'Segeln', air: .5, spd: 1.1, dark: .4, up: 1.1 },
+  klettern: { n: 'Kletter-Arme', act: 'air', verb: 'Hochklettern', air: .5, reach: 1.12, grip: 1 },
+  wachs: { n: 'Schutz-Haut', act: 'guard', verb: 'Abdichten', dry: 1, arm: .55, up: .72 },
+  leitung: { n: 'Hoher Stiel', act: 'grab', verb: 'Strecken', reach: 1.2, light: .01, hide: -.15 },
+  samen: { n: 'Samen', act: 'make', verb: 'Aussäen', twin: .42, dry: .7 },
+  zapfen: { n: 'Zapfen', act: 'make', verb: 'Loslassen', twin: .35, cold: 1 },
+  apfel: { n: 'Süße Früchte', act: 'make', verb: 'Abwerfen', twin: .5, up: 1.05 },
+  bluete: { n: 'Blüten', act: 'grab', verb: 'Anlocken', love: .78, reach: 1.1, hide: -.1 },
+  blatt: { n: 'Riesen-Blätter', act: 'make', verb: 'Licht tanken', light: .026, dry: -.5 },
 };
-const VERB = {
-  geissel: 'Flitzen!', glocke: 'Pumpen!', stab: 'Lossausen!', flossen: 'Tauchen!', luft: 'Durchatmen!', lunge: 'An Land!',
-  arme: 'Angeln!', hand: 'Greifen!', ruessel: 'Trinken!', leitung: 'Wachsen!', bluete: 'Anlocken!',
-  sonne: 'Licht tanken!', nacht: 'Umschauen!', samen: 'Aussäen!', zapfen: 'Loslassen!', apfel: 'Abwerfen!',
-  team: 'Zusammen!', haus: 'Ins Haus!', panzer: 'Einziehen!', ei: 'Ins Ei!', fell: 'Kuscheln!', feder: 'Aufplustern!', wachs: 'Abdichten!',
-  sprung: 'Springen!', fluegel: 'Fliegen!', flughaut: 'Segeln!', klettern: 'Hochklettern!',
-  kopf: 'Schnappen!', zaehne: 'Zubeißen!', gehirn: 'Werfen!', faden: 'Netz bauen!', gross: 'Groß machen!',
-  farbe: 'Schillern!', winzig: 'Schrumpfen!', riesig: 'Aufblasen!', dunkel: 'Schlafen!', schnecke: 'Trödeln!', blatt: 'Wedeln!',
+// Welche Gene im Baukasten liegen können
+const TINY = ['geissel', 'sonne', 'farbe', 'gross', 'winzig', 'team', 'dunkel', 'panzer', 'arme', 'wachs', 'nacht'];
+const POOL = {
+  tiny: TINY,
+  sea: ['geissel', 'farbe', 'riesig', 'winzig', 'team', 'dunkel', 'schnecke', 'arme', 'panzer', 'flossen', 'nacht', 'zaehne', 'faden', 'ruessel', 'ei'],
+  land: ['farbe', 'riesig', 'winzig', 'team', 'dunkel', 'schnecke', 'panzer', 'fell', 'feder', 'fluegel', 'flossen', 'nacht', 'zaehne', 'sprung', 'gehirn', 'hand', 'ei', 'ruessel'],
+  plant: ['farbe', 'riesig', 'winzig', 'team', 'dunkel', 'wachs', 'leitung', 'samen', 'zapfen', 'apfel', 'bluete', 'blatt'],
 };
+const poolOf = k => POOL[['bakt', 'flitz', 'cyano', 'einzeller'].includes(k) ? 'tiny' : ['alge', 'moos', 'farn', 'samen'].includes(k) ? 'plant' : ['kugel', 'polyp', 'wurm', 'fisch', 'glieder'].includes(k) ? 'sea' : 'land'];
+// Werte aller Gene eines Tiers zusammenrechnen
+function statsOf(genes, mode) {
+  const s = { spd: 1, reach: 1, up: 1, eff: 1, love: 1, hide: 0, arm: 0, air: 0, scare: 0, cold: 0, dry: 0, dark: 0, light: 0, twin: 0, grip: 0 };
+  for (const i of genes) { const g = GENE[i]; for (const k in s) if (g[k] !== undefined) { const v = k === 'spd' && g.land && mode !== 'swim' ? g.land : g[k]; if (['spd', 'reach', 'up', 'eff', 'love'].includes(k)) s[k] *= v; else s[k] += v; } }
+  s.spd = Math.max(.6, Math.min(1.9, s.spd)); s.reach = Math.min(2, s.reach); s.up = Math.max(.45, s.up);
+  for (const k of ['hide', 'arm', 'air', 'scare', 'cold', 'dry', 'dark']) s[k] = Math.min(k === 'hide' ? .85 : k === 'cold' || k === 'dry' || k === 'dark' ? 1 : .92, s[k]);
+  return s;
+}
+
+// ---- Ereignisse, die mitten in der Runde kommen
+const EVENT = {
+  kalt: { n: 'Kälte', d: () => [0, 60, 120].map(a => rot(a, 100, 100, l('M100 14V186M100 46L78 24M100 46L122 24M100 154L78 176M100 154L122 176', '#4aa8e8', 13))).join('') },
+  hitze: { n: 'Hitze', d: () => p('M100 8Q168 70 160 124A60 62 0 0 1 40 124Q40 92 66 70Q70 92 86 94Q74 48 100 8Z', '#f0523d') + p('M102 84Q136 116 130 144A31 32 0 0 1 70 144Q72 122 102 84Z', '#ffc62e') },
+  nacht: { n: 'Dunkelheit', d: () => ICON.dunkel() },
+  sturm: { n: 'Sturm', d: () => l('M16 70H124Q156 70 152 42Q142 18 118 32M16 106H164Q194 110 184 142Q170 164 146 146M16 142H96Q120 146 112 170Q100 186 82 174', '#7d93ad', 15) },
+  jagd: { n: 'Jagd-Zeit', d: () => c(100, 100, 86, '#c9303b') + ICON.zaehne() },
+  fest: { n: 'Viel Futter', d: () => [[62, 70], [138, 66], [100, 128], [44, 142], [158, 140]].map(([x, y]) => c(x, y, 30, '#d98a00') + c(x, y - 3, 28, '#ffd23f') + c(x - 9, y - 12, 7, '#fff3b8')).join('') },
+  steine: { n: 'Stein-Regen', d: () => l('M26 20L96 92M76 8L134 66M14 72L66 126', '#ffb52e', 17) + c(130, 128, 48, '#6d5145') + c(114, 112, 13, '#8f6f5f') + c(146, 140, 9, '#4f3a31') },
+  licht: { n: 'Sonnen-Schein', d: () => ICON.sonne() },
+};
+const drawEvent = k => svg(EVENT[k].d(), 'aria-hidden="true"');
 
 // Weitere Tiere und Futter, die nur in der Nahrungskette vorkommen
 const WILD = {

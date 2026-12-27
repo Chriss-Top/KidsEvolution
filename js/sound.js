@@ -20,6 +20,7 @@ const Sound = (() => {
     baby: n => tone(330 * 2 ** (n / 12), 0, .2, .1, 'triangle', 495 * 2 ** (n / 12)),
     whoosh: () => { tone(240, 0, .35, .1, 'triangle', 1100); tone(480, .05, .3, .05, 'sine', 1600); },
     puff: () => tone(260, 0, .3, .07, 'sawtooth', 90),
+    event: () => [440, 330, 440].forEach((f, i) => tone(f, i * .12, .16, .09, 'square')),
     boing: () => tone(160, 0, .3, .12, 'square', 520),
     get on() { return on; }, set on(v) { on = v; },
   };

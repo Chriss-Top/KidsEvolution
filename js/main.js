@@ -1,4 +1,4 @@
-// Spielablauf: Start → Problem und Auswahl → Spielrunde → Verwandlung → … → Ziel mit Quiz → Stammbaum
+// Spielablauf: Start → Runde (Baukasten, Ortswahl oder Gen-Jagd) → Simulation → Was hat sich durchgesetzt? → … → Ziel mit Quiz → Stammbaum
 {
   const $ = id => document.getElementById(id), app = $('app'), KEY = 'blubb-1';
   const UI = {
@@ -7,8 +7,8 @@
     tree: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-8M12 16L6 10M12 14l6-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="6" cy="8" r="4" fill="currentColor"/><circle cx="18" cy="7" r="4" fill="currentColor"/><circle cx="12" cy="5" r="4" fill="currentColor"/></svg>',
     star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7.1L12 17.7l-6.3 3.5L7 14.1 1.8 9.2l7.1-.9z"/></svg>',
   };
-  let S = { at: 'bakt', found: ['bakt'], sound: true, played: false, two: false }, wins = [0, 0], run = 0;
-  try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && TREE[v.at]) S = { ...S, ...v, found: v.found.filter(k => TREE[k]) }; } catch { }
+  let S = { at: 'bakt', found: ['bakt'], sound: true, played: false, two: false, genes: [], steps: 0, last: '' }, wins = [0, 0], run = 0;
+  try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && TREE[v.at]) { S = { ...S, ...v, found: v.found.filter(k => TREE[k]) }; S.genes = S.genes.filter(i => GENE[i]); } } catch { }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
   Sound.on = S.sound;
   const rnd = a => a[Math.random() * a.length | 0], ends = () => ENDS.filter(k => S.found.includes(k)).length;
@@ -24,6 +24,7 @@
     $('b-sound').onclick = () => { Sound.on = S.sound = !S.sound; $('b-sound').innerHTML = S.sound ? UI.speak : UI.mute; $('b-sound').setAttribute('aria-pressed', S.sound); save(); };
     app.scrollTop = 0; return run;
   }
+  const DNA = '<svg viewBox="0 0 200 200" aria-hidden="true"><path d="M62 10C62 70 138 70 138 100S62 130 62 190" fill="none" stroke="#ff5f57" stroke-width="17" stroke-linecap="round"/><path d="M66 34H134M88 62H112M88 138H112M66 166H134" stroke="#ffd23f" stroke-width="11" stroke-linecap="round"/><path d="M138 10C138 70 62 70 62 100S138 130 138 190" fill="none" stroke="#2f8fd8" stroke-width="17" stroke-linecap="round"/></svg>';
   const NAME = ['Orange', 'Lila'], fine = matchMedia('(any-pointer: fine)').matches || !matchMedia('(pointer: coarse)').matches;
   // Tasten-Bilder: Spieler a (WASD) und b (Pfeile)
   const caps = (which, go) => `<span class="caps"><span class="pad">${(which === 'a' ? ['W', 'A', 'S', 'D'] : ['↑', '←', '↓', '→']).map(k => `<kbd>${k}</kbd>`).join('')}</span>${go ? `<kbd class="wide">${which === 'a' ? 'Leertaste' : 'Enter'}</kbd>` : ''}</span>`;
@@ -33,98 +34,129 @@
   const focusLater = (el, ms = 0) => { const me = run; setTimeout(() => { if (me === run && el?.isConnected && $('tree').hidden && $('sheet').hidden) el.focus({ preventScroll: true }); }, ms); };
   const hero = (k, x = '') => `<div class="hero ${TREE[k].mode} ${x}">${drawArt(k)}</div>`;
 
+  const shuffle = a => { a = [...a]; for (let i = a.length; i--;) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  // Dein Tier mit allen Genen, die sich bisher durchgesetzt haben
+  const own = (extra = [], x = '') => `<div class="hero worn ${TREE[S.at].mode} ${x}">${drawWith(S.at, [...S.genes, ...extra])}</div>`;
+
   function start() {
     scene('urmeer'); const more = S.played && S.at !== 'bakt';
-    show('start', `<header><h1>Blubb und die Ur-Ur-Enkel</h1><p>Friss, flieh und werde immer mehr!</p></header>${hero('bakt')}
+    const restart = () => { S.at = 'bakt'; S.genes = []; S.steps = 0; S.last = ''; save(); };
+    show('start', `<header><h1>Blubb und die Ur-Ur-Enkel</h1><p>Misch die Gene und schau, was sich durchsetzt!</p></header>${more ? own() : hero('bakt')}
       <div class="row"><button id="go" class="big mode">${drawArt('bakt')}<span>1 Spieler</span></button><button id="go2" class="big mode duo">${drawArt('bakt')}${drawArt('bakt')}<span>2 Spieler</span></button></div>
       <div class="row foot">${more ? '<button id="new" class="link">Von vorne anfangen</button>' : ''}<button id="adult" class="link">Für Erwachsene</button></div>`);
     const go = two => { Sound.tap(); S.two = two; S.played = true; wins = [0, 0]; save(); TREE[S.at].o ? round() : finish(); };
     $('go').onclick = () => go(false); $('go2').onclick = () => go(true);
-    if ($('new')) $('new').onclick = () => { Sound.tap(); S.at = 'bakt'; save(); start(); };
+    if ($('new')) $('new').onclick = () => { Sound.tap(); restart(); start(); };
     $('adult').onclick = adults; focusLater($(S.two ? 'go2' : 'go'));
   }
 
-  // Auswahl. Zu zweit wählt jeder eine eigene Karte: mit seinen Tasten oder nacheinander per Fingertipp.
+  // Jede Runde läuft anders ab. Die gleiche Art kommt nie zweimal hintereinander.
   let pickKey = null;
-  function round(tried = []) {
-    const n = TREE[S.at], two = S.two; scene(n.scene);
-    show('round', `<div class="stage">${hero(S.at)}</div>${chain(S.at)}<section><h2>${n.q}</h2>${two ? '<p class="turn" aria-live="polite"></p>' : ''}
-      <div class="cards" role="group" aria-label="Eigenschaften">${n.o.map((o, i) => `<button class="card" data-i="${i}" ${two ? 'tabindex="-1"' : ''} ${tried.includes(i) ? 'disabled' : ''}>${drawIcon(o.i)}<b>${o.t}</b><span class="marks"></span></button>`).join('')}</div></section>`);
+  const KINDS = ['bauen', 'bauen', 'ort', 'jagd', 'wild'];
+  const some = (n, not = []) => shuffle(Object.keys(EVENT).filter(e => !not.includes(e))).slice(0, n);
+  // Gene zur Auswahl: die Abzweigungen dieser Lebensform und zufällige andere
+  function shelf(n) {
+    const own1 = (TREE[S.at].o || []).map(o => o.i), rest = shuffle(poolOf(S.at).filter(i => !own1.includes(i) && !S.genes.includes(i)));
+    return shuffle([...own1, ...rest].slice(0, n));
+  }
+  function round() {
+    const n = TREE[S.at]; scene(n.scene);
+    const kind = S.last ? rnd(KINDS.filter(k => k !== S.last)) : 'bauen'; S.last = kind; save();
+    if (kind === 'ort') return place(); if (kind === 'jagd') return play(S.two ? [[], []] : [[]], [[some(1)[0], 6], [some(1, ['jagd'])[0], 14.5]], [.6, 2.2, 4.4, 7, 9.5, 12], 'Fang die Gene!');
+    build(kind === 'wild');
+  }
+
+  // Baukasten: allein drei Gene, zu zweit jeder zwei
+  function build(wild) {
+    const two = S.two, need = two ? 2 : 3, list = shelf(8), n = TREE[S.at];
+    show('round build', `<div class="stage">${own()}</div>${chain(S.at)}<section><h2>${wild ? 'Wildes Wetter kommt! ' : ''}${two ? 'Jeder mischt 2 Gene' : 'Misch 3 Gene!'}</h2>${two ? '<p class="turn" aria-live="polite"></p>' : ''}
+      <div class="cards genes" role="group" aria-label="Gene">${list.map((i, k) => `<button class="card" data-k="${k}" aria-pressed="false" ${two ? 'tabindex="-1"' : ''}>${drawIcon(i)}<b>${GENE[i].n}</b><span class="marks"></span></button>`).join('')}</div>
+      <div class="row"><button id="dice" class="big plain" ${two ? 'tabindex="-1"' : ''}>Zufall</button>${two ? '' : '<button id="go" class="big" disabled>Los!</button>'}</div></section>`);
     $('when').textContent = since(n.t);
-    const me = run, cards = [...app.querySelectorAll('.card')], open = cards.filter(b => !b.disabled), stage = app.querySelector('.stage'), picks = [null, null];
-    const wear = i => { stage.innerHTML = `<div class="hero ${n.mode} worn">${drawGeared(S.at, n.o[i].i)}</div>`; };
-    const start = list => setTimeout(() => { if (me === run) play(list, tried); }, 900);
-    if (!two) {
-      cards.forEach((b, i) => { b.onmouseenter = b.onfocus = () => { if (!app.querySelector('.picked')) wear(i); }; b.onclick = () => { if (app.querySelector('.picked')) return; Sound.tap(); wear(i); b.classList.add('picked'); start([i]); }; });
-      focusLater(open[0]); return;
-    }
-    const at = [0, open.length - 1], turn = app.querySelector('.turn');
+    const me = run, cards = [...app.querySelectorAll('.card')], stage = app.querySelector('.stage'), picks = two ? [[], []] : [[]]; let gone = false;
+    const wear = who => { stage.innerHTML = own(picks[who].map(k => list[k])); };
+    const evs = wild ? some(3).map((e, i) => [e, 3 + i * 6.3]) : some(2).map((e, i) => [e, 5 + i * 8]);
+    const launch = () => { if (gone) return; gone = true; play(picks.map(p => p.map(k => list[k])), evs, [9]); };
+    const at = [0, 3], turn = app.querySelector('.turn'), open = () => picks.findIndex(p => p.length < need);
     const mark = () => {
-      cards.forEach((b, i) => { b.querySelector('.marks').innerHTML = [0, 1].map(p => picks[p] === i ? `<i class="p${p} set">${p + 1}</i>` : picks[p] === null && open[at[p]] === b ? `<i class="p${p}">${p + 1}</i>` : '').join(''); b.classList.toggle('picked', picks.includes(i)); });
-      const p = picks.indexOf(null); turn.innerHTML = p < 0 ? 'Los geht’s!' : `<b class="p${p}">${NAME[p]}</b> wählt ${fine ? caps(p ? 'b' : 'a', true) : 'eine Karte'}`;
+      cards.forEach((b, k) => { const by = picks.map(p => p.includes(k)); b.classList.toggle('on', by.includes(true)); b.setAttribute('aria-pressed', by.includes(true));
+        if (two) b.querySelector('.marks').innerHTML = [0, 1].map(p => by[p] ? `<i class="p${p} set">${p + 1}</i>` : at[p] === k && picks[p].length < need && fine ? `<i class="p${p}">${p + 1}</i>` : '').join(''); });
+      if (two) { const p = open(); turn.innerHTML = p < 0 ? 'Los geht’s!' : fine ? [0, 1].map(q => `<b class="p${q}">${NAME[q]}</b>${caps('ab'[q], true)}`).join('') : `<b class="p${p}">${NAME[p]}</b> wählt`; }
+      else { $('go').disabled = picks[0].length < need; $('go').textContent = picks[0].length < need ? `Noch ${need - picks[0].length}` : 'Los!'; }
     };
-    const take = (p, i) => { if (picks[p] !== null) return; picks[p] = i; Sound.baby(p * 5); wear(i); mark(); if (!picks.includes(null)) start(picks); };
-    cards.forEach((b, i) => { b.onclick = () => { const p = picks.indexOf(null); if (p >= 0) take(p, i); }; });
-    pickKey = ([p, k]) => { if (picks[p] !== null) return; if (k === 'go') take(p, +open[at[p]].dataset.i); else { at[p] = (at[p] + (k === 'r' || k === 'd' ? 1 : open.length - 1)) % open.length; Sound.tap(); mark(); } };
+    const toggle = (p, k) => {
+      if (gone) return; const mine = picks[p], i = mine.indexOf(k); if (i >= 0) mine.splice(i, 1); else if (mine.length < need) mine.push(k); else if (!two) { mine.shift(); mine.push(k); } else return;
+      Sound.baby(mine.length * 3 + p * 4); wear(p); mark(); if (open() < 0) { if (two) setTimeout(() => { if (me === run && open() < 0) launch(); }, 900); else focusLater($('go')); }
+    };
+    cards.forEach((b, k) => { b.onclick = () => { if (!two) return toggle(0, k); const mine = picks.findIndex(p => p.includes(k)), p = open(); if (p >= 0) toggle(p, k); else if (mine >= 0) toggle(mine, k); }; });
+    $('dice').onclick = () => { if (gone) return; Sound.whoosh(); picks.forEach((_, p) => { picks[p] = shuffle(list.map((_, k) => k)).slice(0, need); }); wear(0); mark(); if (two) setTimeout(() => { if (me === run) launch(); }, 900); else focusLater($('go')); };
+    if (two) pickKey = ([p, k]) => { if (k === 'go') toggle(p, at[p]); else { const cols = getComputedStyle(app.querySelector('.genes')).gridTemplateColumns.split(' ').length, d = { l: -1, r: 1, u: -cols, d: cols }[k]; at[p] = (at[p] + d + list.length) % list.length; Sound.tap(); mark(); } };
+    else { $('go').onclick = () => { Sound.tap(); launch(); }; focusLater(cards[0]); }
     mark();
   }
 
-  async function play(picks, tried, easy) {
-    const from = S.at, n = TREE[from], os = picks.map(i => n.o[i]), two = os.length > 1, foeName = CHAIN[from][1][2];
+  // Ortswahl: Das Wetter ist bekannt, die Gene kommen durch Zufall
+  function place() {
+    const two = S.two, e = shuffle(Object.keys(EVENT)), spots = [e.slice(0, 2), e.slice(2, 4), e.slice(4, 6)], list = shelf(9).slice(0, two ? 4 : 3), teams = two ? [list.slice(0, 2), list.slice(2, 4)] : [list], who = Math.random() * 2 | 0;
+    show('round place', `<div class="stage trio">${list.map((i, k) => `<figure>${drawWith(S.at, [...S.genes, i])}<figcaption>${two ? `<b class="p${k > 1 ? 1 : 0}">${k > 1 ? 2 : 1}</b> ` : ''}${GENE[i].n}</figcaption></figure>`).join('')}</div><section><h2>${two ? `<b class="p${who}">${NAME[who]}</b> bestimmt: ` : ''}Wohin wandert ihr?</h2>
+      <div class="cards" role="group" aria-label="Orte">${spots.map((s, k) => `<button class="card" data-k="${k}"><span class="duoicon">${s.map(drawEvent).join('')}</span><b>${s.map(x => EVENT[x].n).join(' und ')}</b></button>`).join('')}</div></section>`);
+    $('when').textContent = since(TREE[S.at].t); const me = run;
+    app.querySelectorAll('.card').forEach((b, k) => { b.onclick = () => { if (app.querySelector('.picked')) return; Sound.tap(); b.classList.add('picked'); setTimeout(() => { if (me === run) play(teams, [[spots[k][0], 3.5], [spots[k][1], 12]], [9]); }, 450); }; });
+    focusLater(app.querySelector('.card'));
+  }
+
+  async function play(teams, events, finds, title) {
+    const from = S.at, two = teams.length > 1, foe = CHAIN[from][1];
     const me = show(`play${two ? ' two' : ''}`, `<canvas id="cv" role="img" aria-label="Spielfeld. Steuern mit Tasten, Finger oder Maus."></canvas>
-      <div class="tally">${os.map((o, p) => `<div class="p${p}"><span class="pic">${drawIcon(o.i)}</span><i></i></div>`).join('')}<div class="rest"><span class="pic">${drawArt(from)}</span><strong id="n0"></strong></div><div class="time"><u></u></div></div>
-      <div class="how">${os.map((o, p) => `<p class="p${p}"><b>${two ? NAME[p] : 'Du'}</b>${fine ? caps(two ? 'ab'[p] : 'b', false) : ''}<span>${o.t}: ${VERB[o.i]}</span></p>`).join('')}<p class="danger">${svg(beast(CHAIN[from][1]), 'overflow="visible"')}<span>Achtung: ${foeName}!</span></p></div>
-      ${os.map((o, p) => `<button class="power p${p}" tabindex="-1" aria-label="${o.t}: ${VERB[o.i]}">${drawIcon(o.i)}<em>${VERB[o.i]}</em>${fine ? `<kbd>${two && p ? 'Enter' : 'Leertaste'}</kbd>` : ''}</button>`).join('')}`);
-    $('b-tree').hidden = true; $('when').textContent = two ? `Wer hat zuerst ${GOAL}?` : `Mach ${GOAL} daraus!`;
-    const pw = [...app.querySelectorAll('.power')], rows = [...app.querySelectorAll('.tally i')], bar = app.querySelector('.time u'), full = [];
+      <div class="tally">${teams.map((_, p) => `<div class="team p${p}"></div>`).join('')}<div class="time"><u></u></div></div>
+      <div id="event" aria-live="polite"></div>
+      <div class="how">${title ? `<p class="find">${title}</p>` : ''}${fine ? teams.map((_, p) => `<p class="p${p}">${two ? `<b>${NAME[p]}</b>` : ''}${caps(two ? 'ab'[p] : 'b', false)}</p>`).join('') : `<p>Führe deine Familie!</p>`}<p class="danger">${svg(beast(foe), 'overflow="visible"')}<span>${foe[2]}!</span></p></div>
+      ${teams.map((_, p) => `<button class="power p${p}" tabindex="-1" aria-label="Kraft: Alle setzen ihre Gene ein">${DNA}<em>Gen-Kraft!</em>${fine ? `<kbd>${two && p ? 'Enter' : 'Leertaste'}</kbd>` : ''}</button>`).join('')}`);
+    $('b-tree').hidden = true; $('when').textContent = 'Was setzt sich durch?';
+    const pw = [...app.querySelectorAll('.power')], rows = [...app.querySelectorAll('.team')], bar = app.querySelector('.time u'), full = [], chips = rows.map(() => ({}));
     const ui = {
       power: pw, time: v => { bar.style.transform = `scaleX(${1 - v})`; },
-      count: (sizes, rest) => { sizes.forEach((a, p) => { rows[p].innerHTML = Array.from({ length: GOAL }, (_, k) => `<s class="${k < a ? 'on' : ''}"></s>`).join(''); }); $('n0').textContent = rest; },
+      tally: list => list.forEach((c, p) => {
+        for (const i of [...Object.keys(c.genes), 'ohne']) if (!chips[p][i]) { const d = document.createElement('div'); d.className = 'chip'; d.innerHTML = `<span class="pic">${i === 'ohne' ? drawWith(from, S.genes) : drawIcon(i)}</span><strong></strong>`; rows[p].append(d); chips[p][i] = d; }
+        const best = Math.max(1, ...Object.values(c.genes)); for (const i in chips[p]) { const v = i === 'ohne' ? c.plain : c.genes[i] || 0, d = chips[p][i], st = d.lastChild; if (st.textContent !== String(v)) { st.textContent = v; d.classList.remove('bump'); void d.offsetWidth; d.classList.add('bump'); } d.classList.toggle('lead', v === best && i !== 'ohne'); d.classList.toggle('out', !v); }
+      }),
       charge: (p, v) => { pw[p].style.setProperty('--c', v * 360 + 'deg'); if (full[p] !== (v === 1)) { full[p] = v === 1; pw[p].classList.toggle('ready', full[p]); } },
+      event: k => { const e = $('event'); if (e) e.innerHTML = k ? `<p>${drawEvent(k)}<span>${EVENT[k].n}!</span></p>` : ''; },
     };
-    const sizes = await runGame($('cv'), from, os, ui, () => me === run, easy);
-    if (me !== run) return;
-    // Die Evolution folgt der Familie mit einer passenden Eigenschaft und den meisten Kindern
-    const good = os.map((o, p) => p).filter(p => os[p].to).sort((a, b) => sizes[b] - sizes[a]), best = good[0], bad = [...new Set(picks.filter(i => !n.o[i].to))];
-    if (best === undefined) return miss(bad.map(i => n.o[i]), [...tried, ...bad]);
-    if (sizes[best] < (easy ? 4 : two ? 5 : GOAL - 3)) return almost(picks, tried);
-    if (two) wins[best]++;
-    hatch(os[best], two ? { best, tie: good.length > 1 && sizes[good[0]] === sizes[good[1]], other: os[1 - best] } : null);
+    const own1 = (TREE[from].o || []).map(o => o.i), pool = [...new Set([...own1, ...own1, ...poolOf(from)])].filter(i => !S.genes.includes(i));
+    const res = await runGame($('cv'), { from, base: S.genes, teams, events, finds, pool }, ui, () => me === run);
+    if (me === run && res) result(res);
   }
 
-  // Verwandlung: dreimal antippen
-  function hatch(o, duo) {
-    let left = 3; const old = S.at;
-    show('hatch', `<h2>${duo ? `<b class="p${duo.best}">${NAME[duo.best]}</b> gewinnt!` : fine ? 'Drück die Leertaste!' : 'Tippe mich an!'}</h2><button id="egg" aria-label="Dreimal antippen oder Leertaste drücken">${drawGeared(old, o.i)}</button><div class="pips"><s></s><s></s><s></s></div>`);
-    const me = run, egg = $('egg'); focusLater(egg, 350);
-    egg.onclick = () => {
-      if (!left) return; left--; app.querySelectorAll('.pips s')[2 - left].className = 'on'; Sound.baby((3 - left) * 4);
-      egg.classList.remove('hit'); void egg.offsetWidth; egg.classList.add('hit'); egg.style.setProperty('--z', 1 + (3 - left) * .12);
-      if (!left) { egg.classList.add('flash'); setTimeout(() => { if (me === run) win(o, duo); }, 520); }
-    };
+  // Aus dem Protokoll der Runde: Wobei hat das Gen wirklich geholfen?
+  function reason(i, c) {
+    const o = c.log[i] || {}, x = k => `${o[k]}-mal`, best = [
+      [(o.scare || 0) * 2, () => `${x('scare')} Jäger erschreckt`], [(o.arm || 0) * 2, () => `${x('arm')} Bisse und Stöße überstanden`], [(o.air || 0) * 2, () => `${x('air')} entwischt`],
+      [(o.hide || 0) * 1.8, () => `${x('hide')} übersehen`], [(o.twin || 0) * 2, () => `${x('twin')} Zwillinge bekommen`], [(o.light || 0) * 4, () => 'Futter aus Licht gemacht'],
+      [(o.cold || 0) / 6, () => 'gut gegen Kälte'], [(o.dry || 0) / 6, () => 'gut gegen Hitze'], [(o.dark || 0) / 7, () => 'gut im Dunkeln'], [(o.food || 0) / 5, () => `${x('food')} Futter gefunden`]].sort((a, b) => b[0] - a[0])[0];
+    return best[0] > 0 ? best[1]() : 'diesmal wenig Glück';
   }
+  const rank = c => Object.keys({ ...Object.fromEntries(c.start.map(i => [i, 0])), ...c.genes, ...c.log }).map(i => [i, c.genes[i] || 0]).sort((a, b) => b[1] - a[1]);
 
-  function win(o, duo) {
-    S.at = o.to; if (!S.found.includes(o.to)) S.found.push(o.to); save();
-    const n = TREE[o.to]; scene(n.scene);
-    show('reveal', `<button class="morph" aria-label="${n.n} antippen">${hero(o.to, 'pop')}</button>
-      <section><h2>${n.n}</h2><p class="why"><span class="pic">${drawIcon(o.i)}</span><span>${o.r}</span></p>${duo && !duo.other.to ? `<p class="why no"><span class="pic">${drawIcon(duo.other.i)}</span><span>${duo.other.why}</span></p>` : ''}<p>${n.fact}</p>${score()}<button id="go" class="big">Weiter</button></section>`);
+  function result(res) {
+    const from = S.at, two = res.length > 1, win = two && res[1].size > res[0].size ? 1 : 0, c = res[win], order = rank(c), top = order[0]?.[1] > 0 ? order[0][0] : null;
+    if (two && res[0].size !== res[1].size) wins[win]++;
+    let to = null, text = '', head = 'Alles blieb, wie es war.';
+    if (top) {
+      head = `Durchgesetzt: ${GENE[top].n}!`; to = TREE[from].o.find(o => o.i === top)?.to;
+      if (!to) { S.genes = [...S.genes, top].slice(-3); S.steps++; text = 'Dieses Gen haben jetzt alle.'; } else text = `Eine neue Art entsteht: ${TREE[to].n}!`;
+      // Viele kleine Änderungen machen zusammen auch eine neue Art
+      if (!to && S.steps >= 2) { const fresh = TREE[from].o.filter(o => !S.found.includes(o.to)); to = rnd(fresh.length ? fresh : TREE[from].o).to; text = `Viele kleine Schritte: ${TREE[to].n}!`; }
+    } else S.steps++;
+    if (to) { S.at = to; S.steps = 0; S.last = S.last || 'bauen'; if (!S.found.includes(to)) S.found.push(to); }
+    save(); const n = TREE[S.at]; scene(n.scene); const most = Math.max(1, ...order.map(o => o[1]));
+    show('reveal result', `<button class="morph" aria-label="${n.n} antippen">${own([], 'pop')}</button>
+      <section>${two ? `<p class="duel"><b class="p0">${NAME[0]}: ${res[0].size} Tiere</b><b class="p1">${NAME[1]}: ${res[1].size} Tiere</b></p>` : ''}<h2>${head}</h2>
+      <ul class="bars">${order.slice(0, 3).map(([i, v]) => `<li class="${i === top ? 'best' : ''}"><span class="pic">${drawIcon(i)}</span><div><p><b>${GENE[i].n}:</b> ${reason(i, c)}</p><span class="bar"><u style="width:${v / most * 100}%"></u><strong>${v}</strong></span></div></li>`).join('')}</ul>
+      ${text ? `<p class="new"><b>${text}</b>${to ? ' ' + n.fact : ''}</p>` : ''}${score()}<button id="go" class="big">Weiter</button></section>`);
     $('when').textContent = since(n.t); Sound.yes();
     const m = app.querySelector('.morph'); m.onclick = () => { Sound.boing(); m.classList.remove('hop'); void m.offsetWidth; m.classList.add('hop'); };
-    $('go').onclick = () => { Sound.tap(); n.o ? round() : quiz(); }; focusLater($('go'), 900);
-  }
-
-  const why = o => `<p class="why"><span class="pic">${drawIcon(o.i)}</span><span>${o.why}</span></p>`;
-  function miss(os, tried) {
-    show('reveal', `<div class="morph"><div class="hero ${TREE[S.at].mode}">${drawGeared(S.at, os[0].i)}</div></div><section><h2>Das hat nicht geholfen.</h2>${os.map(why).join('')}<button id="go" class="big">Neu wählen</button></section>`);
-    $('when').textContent = since(TREE[S.at].t); Sound.hm();
-    $('go').onclick = () => { Sound.tap(); round(tried); }; focusLater($('go'), 700);
-  }
-
-  function almost(picks, tried) {
-    const o = TREE[S.at].o[picks.find(i => TREE[S.at].o[i].to)];
-    show('reveal', `<div class="morph"><div class="hero ${TREE[S.at].mode}">${drawGeared(S.at, o.i)}</div></div><section><h2>Fast geschafft!</h2><p>Friss mehr und nutze deine Kraft.</p><p class="why"><span class="pic">${drawIcon(o.i)}</span><span>${fine ? 'Drück die Kraft-Taste.' : 'Tippe auf den großen runden Knopf.'}</span></p><button id="go" class="big">Noch einmal!</button></section>`);
-    $('go').onclick = () => { Sound.tap(); play(picks, tried, true); }; focusLater($('go'), 700);
+    $('go').onclick = () => { Sound.tap(); n.o ? round() : quiz(); }; focusLater($('go'), 1200);
   }
 
   // Drei kurze Fragen: Wer lebte früher? Alle Paare stammen vom gerade gespielten Weg.
@@ -151,14 +183,14 @@
 
   function finish() {
     const n = TREE[S.at], way = pathTo(S.at); scene(n.scene);
-    show('finish', `<div class="ask"><h2>Geschafft! ${n.n}</h2></div>${hero(S.at)}
-      <section><p>Das ist dein Weg. Am Anfang war Blubb!</p><ol class="way">${way.map(k => `<li title="${TREE[k].n}">${drawArt(k)}<span>${TREE[k].n}</span></li>`).join('')}</ol>
+    show('finish', `<div class="ask"><h2>Geschafft! ${n.n}</h2></div>${own()}
+      <section><p>${S.genes.length ? `So eins gibt es nur bei dir: mit ${S.genes.map(i => GENE[i].n).join(', ')}!` : 'Das ist dein Weg. Am Anfang war Blubb!'}</p><ol class="way">${way.map(k => `<li title="${TREE[k].n}">${drawArt(k)}<span>${TREE[k].n}</span></li>`).join('')}</ol>
       <p class="count">${UI.star} Du hast ${ends()} von ${ENDS.length} Zielen entdeckt.</p>${score()}
       <div class="row"><button id="go" class="big">Neuen Weg suchen</button><button id="new" class="big plain">Von vorne</button></div></section>`);
     $('when').textContent = 'heute'; focusLater($('go'), 500);
    
     $('go').onclick = () => { Sound.tap(); openTree(); };
-    $('new').onclick = () => { Sound.tap(); S.at = 'bakt'; save(); round(); };
+    $('new').onclick = () => { Sound.tap(); S.at = 'bakt'; S.genes = []; S.steps = 0; S.last = ''; save(); round(); };
   }
 
   // Stammbaum: unten Blubb, oben die Lebewesen von heute
@@ -197,16 +229,16 @@
     sheet(`<div class="hero">${drawArt(k)}</div><h2>${n.n}</h2><p>${n.fact}</p><p class="small">${ENDS.includes(k) ? 'Gibt es heute noch. ' : ''}Zuerst da: ungefähr ${since(n.t)}.</p>
       ${n.o ? chain(k) : ''}<div class="row">${n.o ? `<button id="s-go" class="big">${left ? 'Hier neu abbiegen' : 'Ab hier spielen'}</button>` : ''}<button id="s-x" class="big plain">Zu</button></div>`, n.n);
    
-    if ($('s-go')) $('s-go').onclick = () => { Sound.tap(); S.at = k; S.played = true; save(); closeSheet(); closeTree(); round(); };
+    if ($('s-go')) $('s-go').onclick = () => { Sound.tap(); S.at = k; S.steps = 0; S.last = ''; S.played = true; save(); closeSheet(); closeTree(); round(); };
   }
   function adults() {
-    sheet(`<h2>Für Erwachsene</h2><p>Das Spiel zeigt die drei Schritte der natürlichen Auslese: Es gibt Unterschiede. Was zur Umwelt passt, führt zu mehr Nachwuchs. Der Nachwuchs erbt es.</p>
-      <p>Gut zum Nachfragen: „Warum hat das geholfen?“ und „Würde das woanders auch helfen?“</p>
-      <p>Was wir vereinfachen: In Wirklichkeit wählt niemand Eigenschaften aus, sie entstehen durch Zufall. Einzelne Tiere verwandeln sich nicht, Geschick beim Sammeln ist Spielspaß, und zwischen zwei Bildern liegen Millionen Jahre mit vielen kleinen Schritten. Kein Lebewesen ist das „Ziel“. Der Mensch ist nur einer von vielen Zweigen. Die Jahreszahlen sind gerundet.</p>
+    sheet(`<h2>Für Erwachsene</h2><p>Hinter jeder Runde steckt eine kleine Simulation. Jedes Tier hat eigene Gene, sammelt Energie und vererbt an seine Kinder. Das Ergebnis steht vorher nicht fest: Futter, Jäger, Wetter und Zufall entscheiden. Ein Gen, das heute hilft, kann morgen stören.</p>
+      <p>Gut zum Nachfragen: „Warum hat sich das durchgesetzt?“ und „Wäre es bei Kälte auch so?“</p>
+      <p>Was wir vereinfachen: In Wirklichkeit wählt niemand Eigenschaften aus, sie entstehen durch Zufall. Viele Mischungen aus dem Baukasten gab es nie. Einzelne Tiere verwandeln sich nicht, und zwischen zwei Bildern liegen Millionen Jahre mit vielen kleinen Schritten. Kein Lebewesen ist das „Ziel“. Der Mensch ist nur einer von vielen Zweigen. Die Jahreszahlen sind gerundet.</p>
       <p>Allein: Pfeiltasten oder WASD, dazu Leertaste oder Enter für die Kraft. Zu zweit: Orange spielt mit WASD und Leertaste, Lila mit den Pfeiltasten und Enter. Finger und Maus gehen auch. Die Texte sind kurz, das Spiel klappt aber auch nur mit den Bildern. Der Spielstand bleibt nur in diesem Browser. Es gibt keine Werbung und keine Datensammlung.</p>
       <div class="row"><button id="s-reset" class="big plain">Spielstand löschen</button><button id="s-x" class="big">Alles klar</button></div>`, 'Für Erwachsene');
     let sure = false;
-    $('s-reset').onclick = () => { if (!sure) { sure = true; $('s-reset').textContent = 'Wirklich löschen?'; return; } S = { at: 'bakt', found: ['bakt'], sound: S.sound, played: false, two: S.two }; wins = [0, 0]; save(); closeSheet(); start(); };
+    $('s-reset').onclick = () => { if (!sure) { sure = true; $('s-reset').textContent = 'Wirklich löschen?'; return; } S = { at: 'bakt', found: ['bakt'], sound: S.sound, played: false, two: S.two, genes: [], steps: 0, last: '' }; wins = [0, 0]; save(); closeSheet(); start(); };
   }
   // Menüs mit Tasten: Pfeile oder WASD wandern zum nächsten Knopf, Leertaste oder Enter wählt
   addEventListener('keydown', ev => {
@@ -217,7 +249,7 @@
     const k = keyFor(ev.code, S.two); if (!k) return;
     const now = document.activeElement, inside = now?.tagName === 'BUTTON' && layer.contains(now);
     if (layer === app && pickKey && !inside) { ev.preventDefault(); if (!ev.repeat) pickKey(k); return; }
-    if (k[1] === 'go') { if (ev.repeat) ev.preventDefault(); else if (!inside) { const b = layer.querySelector('#egg, .big:not(:disabled)'); if (b) { ev.preventDefault(); b.focus(); } } return; }
+    if (k[1] === 'go') { if (ev.repeat) ev.preventDefault(); else if (!inside) { const b = layer.querySelector('.big:not(:disabled)'); if (b) { ev.preventDefault(); b.focus(); } } return; }
     ev.preventDefault(); const all = [...layer.querySelectorAll('button')].filter(b => !b.disabled && !b.hidden);
     if (!inside) { all.find(b => !b.closest('nav'))?.focus(); return; }
     const mid = b => { const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; }, [x, y] = mid(now), [dx, dy] = { l: [-1, 0], r: [1, 0], u: [0, -1], d: [0, 1] }[k[1]];
