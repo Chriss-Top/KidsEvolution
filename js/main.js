@@ -43,7 +43,7 @@
     const restart = () => { S.at = 'bakt'; S.genes = []; S.steps = 0; S.last = ''; save(); };
     show('start', `<header><h1>Blubb und die Ur-Ur-Enkel</h1><p>Misch die Gene und schau, was sich durchsetzt!</p></header>${more ? own() : hero('bakt')}
       <div class="row"><button id="go" class="big mode">${drawArt('bakt')}<span>1 Spieler</span></button><button id="go2" class="big mode duo">${drawArt('bakt')}${drawArt('bakt')}<span>2 Spieler</span></button></div>
-      <div class="row foot">${more ? '<button id="new" class="link">Von vorne anfangen</button>' : ''}<button id="adult" class="link">Für Erwachsene</button></div>`);
+      <div class="row foot">${more ? '<button id="new" class="link">Von vorne anfangen</button>' : ''}<button id="adult" class="link">Für Erwachsene</button></div><p class="version">Version ${VERSION}</p>`);
     const go = two => { Sound.tap(); S.two = two; S.played = true; wins = [0, 0]; save(); TREE[S.at].o ? round() : finish(); };
     $('go').onclick = () => go(false); $('go2').onclick = () => go(true);
     if ($('new')) $('new').onclick = () => { Sound.tap(); restart(); start(); };
@@ -236,6 +236,7 @@
       <p>Gut zum Nachfragen: „Warum hat sich das durchgesetzt?“ und „Wäre es bei Kälte auch so?“</p>
       <p>Was wir vereinfachen: In Wirklichkeit wählt niemand Eigenschaften aus, sie entstehen durch Zufall. Viele Mischungen aus dem Baukasten gab es nie. Einzelne Tiere verwandeln sich nicht, und zwischen zwei Bildern liegen Millionen Jahre mit vielen kleinen Schritten. Kein Lebewesen ist das „Ziel“. Der Mensch ist nur einer von vielen Zweigen. Die Jahreszahlen sind gerundet.</p>
       <p>Allein: Pfeiltasten oder WASD, dazu Leertaste oder Enter für die Kraft. Zu zweit: Orange spielt mit WASD und Leertaste, Lila mit den Pfeiltasten und Enter. Finger und Maus gehen auch. Die Texte sind kurz, das Spiel klappt aber auch nur mit den Bildern. Der Spielstand bleibt nur in diesem Browser. Es gibt keine Werbung und keine Datensammlung.</p>
+      <details class="versions"><summary>Version ${VERSION}: Was ist neu?</summary><ul>${VERSIONS.map(([v, d, t]) => `<li><b>${v}</b> (${d}): ${t}</li>`).join('')}</ul></details>
       <div class="row"><button id="s-reset" class="big plain">Spielstand löschen</button><button id="s-x" class="big">Alles klar</button></div>`, 'Für Erwachsene');
     let sure = false;
     $('s-reset').onclick = () => { if (!sure) { sure = true; $('s-reset').textContent = 'Wirklich löschen?'; return; } S = { at: 'bakt', found: ['bakt'], sound: S.sound, played: false, two: S.two, genes: [], steps: 0, last: '' }; wins = [0, 0]; save(); closeSheet(); start(); };

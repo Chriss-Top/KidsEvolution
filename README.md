@@ -35,6 +35,7 @@ Am Ende jedes Wegs folgen drei Fragen („Wer war früher da?“). Der Stammbaum
 
 | Datei | Inhalt |
 | --- | --- |
+| `js/version.js` | Versionsnummer und Liste der Neuerungen |
 | `js/data.js` | Stammbaum mit Texten und Abzweigungen |
 | `js/art.js` | Figuren, Kartenbilder und Hintergründe als SVG |
 | `js/traits.js` | Gene mit Aussehen und Werten, Ereignisse, Nahrungskette |
@@ -45,3 +46,7 @@ Am Ende jedes Wegs folgen drei Fragen („Wer war früher da?“). Der Stammbaum
 Eine neue Lebensform braucht einen Eintrag in `TREE` (data.js), eine Zeichnung in `ART` (art.js), Körperpunkte in `BODY` (traits.js) und eine Abzweigung, die mit `to` auf sie zeigt. Hat sie selbst Abzweigungen, braucht sie auch `CHAIN` und `poolOf` (traits.js).
 
 Der Spielstand liegt nur im `localStorage`. Die Schriften Andika und Grandstander (SIL Open Font License 1.1) liegen im Ordner `fonts`.
+
+## Versionen
+
+Die Nummer steht auf dem Startbild unten rechts, die Neuerungen stehen unter „Für Erwachsene“. Aufbau: große Umbauten, neue Funktionen, Korrekturen (4.1.0). Für eine neue Version oben in `js/version.js` eine Zeile ergänzen und in `index.html` alle `?v=` auf dieselbe Nummer setzen. So laden Browser nach einem Update sofort die neuen Dateien.

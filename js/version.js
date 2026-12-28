@@ -1,0 +1,10 @@
+// Versionen, die neueste zuerst. Die oberste Nummer erscheint auf dem Startbild.
+// Bei einer neuen Version auch das „?v=“ in index.html anpassen, damit Browser keine alten Dateien behalten.
+const VERSIONS = [
+  ['4.1.0', '28.12.2026', 'Versionsnummer auf dem Startbild und Liste der Neuerungen'],
+  ['4.0.0', '27.12.2026', 'Gen-Baukasten, offene Simulation, vier Rundenarten, keine falschen Wahlen'],
+  ['3.0.0', '27.12.2026', 'Zwei Spieler, Steuerung mit Tasten, sichtbare Eigenschaften, Nahrungskette'],
+  ['2.0.0', '26.12.2026', 'Selbst spielen statt zuschauen, kein Vorlesen'],
+  ['1.0.0', '26.12.2026', 'Erste Version mit Stammbaum und Quiz'],
+];
+const VERSION = VERSIONS[0][0];

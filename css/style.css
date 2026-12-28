@@ -122,3 +122,6 @@ button.morph{background:none;padding:0}.hop .hero{animation:hop .5s}@keyframes h
 @media (min-width:900px){.build .genes{grid-template-columns:repeat(8,minmax(0,1fr));gap:10px}.build section{width:min(1120px,calc(100% - 48px));max-width:none}.genes .card b{font-size:clamp(14px,1.5vw,17px)}}
 @media (max-width:640px) and (orientation:portrait){.trio:has(:nth-child(4)){display:grid;grid-template-columns:1fr 1fr;align-content:center}.trio:has(:nth-child(4)) svg{height:16vh;flex:none}}
 @media (max-height:560px) and (orientation:landscape){.build section,.result section{gap:7px;padding-top:8px;padding-bottom:8px}.build h2,.result h2{font-size:20px}.genes{gap:6px}.genes .card{padding:4px 2px}.genes .card svg{width:46px}.genes .card b{font-size:13px;line-height:1.05}.build .big,.result .big{min-height:46px;padding-block:6px;font-size:20px}.result .bars{gap:4px}.result .new{font-size:15px}}
+.version{position:absolute;right:14px;bottom:8px;color:#fff;font-size:14px;line-height:1.2;text-shadow:0 1px 3px rgb(6 34 58/.9)}
+.versions{text-align:left;align-self:stretch}.versions summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 0;font-weight:700}.versions ul{margin:0;padding-left:20px;font-size:16px;line-height:1.4}.versions li+li{margin-top:6px}
+@media (max-width:360px){.version{position:static;margin:0 0 12px}}
