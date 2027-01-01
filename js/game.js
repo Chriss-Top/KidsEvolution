@@ -13,31 +13,32 @@ const pic = (key, draw) => picCache[key] ??= new Promise(ok => {
 const px = 'width="320" height="320"', pxw = 'width="420" height="420"';
 // Aussehen einer Gen-Mischung. Neue Mischungen entstehen im Spiel und werden nachgeladen.
 const looks = {};
-function look(from, genes) {
-  const key = from + ':' + [...genes].sort().join();
+function look(kin, genes) {
+  const key = [kin.mode, stageOf(kin.age), kin.tint || 0, +!!kin.hunter, ...genes].join();
   return looks[key] ??= (() => {
-    const o = { air: genes.some(i => GENE[i].act === 'air') }, g = layers(from, genes);
+    const o = { air: has(genes, 'fluegel', 'flughaut') }, g = layers(kin, genes);
     o.ready = Promise.all([pic('m' + key, () => wide(g.main, pxw)).then(im => { o.main = im; }), g.back && pic('b' + key, () => wide(g.back, pxw)).then(im => { o.back = im; })]);
     return o;
   })();
 }
 
-// cfg: from, base (Gene, die schon alle haben), teams (je Spieler eine Liste von Genen), events ([Name, Beginn]),
+// cfg: teams [{ kin, base (Gene, die schon alle haben), genes (neue Gene), hunter, ai }], chain [Futter, Jäger], events ([Name, Beginn]),
 //      finds (Zeitpunkte, zu denen ein Gen vorbeitreibt), pool (mögliche Fund-Gene)
+// Ein Jäger-Rudel frisst die anderen Familien. Gibt es eins, kommt kein fremder Fressfeind.
 // ui: tally(teams), time(0…1), charge(i, 0…1), event(Name), power[i] = Knopf
 async function runGame(cv, cfg, ui, alive) {
-  const { from, base, events, finds, pool } = cfg, mode = TREE[from].mode, plant = mode === 'grow', two = cfg.teams.length > 1, [eatRef, foeRef] = CHAIN[from];
+  const { events, finds, pool } = cfg, mode = cfg.teams[0].kin.mode, plant = mode === 'grow', two = cfg.teams.filter(q => !q.ai).length > 1, hunted = cfg.teams.some(q => q.hunter), [eatRef, foeRef] = cfg.chain;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, R = Math.random, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const icons = {}, icon = i => icons[i] ??= (pic('i' + i, () => svg(ICON[i](), px)).then(im => { icons[i].im = im; }), {});
-  const starters = cfg.teams.flat(); starters.forEach(icon); pool.forEach(icon);
-  const [prey, foePic] = await Promise.all([pic('e' + from, () => svg(beast(eatRef), px)), pic('f' + from, () => svg(beast(foeRef), px + ' overflow="visible"')), look(from, base).ready, ...starters.map(i => look(from, [...base, i]).ready)]);
+  cfg.teams.forEach(q => q.genes.forEach(icon)); pool.forEach(icon);
+  const [prey, foePic] = await Promise.all([pic('e' + eatRef[1], () => svg(beast(eatRef), px)), pic('f' + foeRef[1], () => svg(beast(foeRef), px + ' overflow="visible"')), ...cfg.teams.flatMap(q => [[], ...q.genes.map(i => [i])].map(x => look(q.kin, merge(q.base, x)).ready))]);
   if (!alive()) return null;
   const g = cv.getContext('2d'); let W, H, S, T, B, V, T0;
   const fit = () => {
     const d = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth; H = cv.clientHeight;
     cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
     T = cv.parentElement.querySelector('.tally').getBoundingClientRect().bottom + 8; B = H - 8;
-    if (mode === 'walk' || plant) T = Math.max(T, H * .36);
+    if (mode !== 'swim') T = Math.max(T, H * .36);
     T0 = T; V = Math.sqrt(W * (B - T)); S = Math.max(44, Math.min(106, V * (two ? .112 : .125)));
   };
   fit();
@@ -50,23 +51,24 @@ async function runGame(cv, cfg, ui, alive) {
   };
   let t = 0, shake = 0, spawn = 0, over = 0, hideT = 0, rockT = 0, ev = null, evT = 0, evLen = 6;
   const gone = [], food = [], bits = [], rocks = [], shots = [], webs = [], bubbles = [], foes = [], queue = events.map(e => [...e]), hunt = finds.map(f => f);
-  const make = (p, q, genes, e) => { const a = { p, x: q.x, y: q.y, vx: 0, vy: 0, e, genes, s: statsOf([...base, ...genes], mode), look: look(from, [...base, ...genes]), act: GENE[genes[0] ?? base[base.length - 1]]?.act || 'dash', tool: genes[0] ?? base[base.length - 1], born: t, w: R() * 9, dir: 1, safe: 0 }; p.fam.push(a); return a; };
+  const make = (p, q, genes, e) => { const a = { p, x: q.x, y: q.y, vx: 0, vy: 0, e, genes, s: statsOf(p.base, genes, mode), look: look(p.kin, merge(p.base, genes)), act: GENE[genes[0] ?? p.base.at(-1)]?.act || 'dash', tool: genes[0] ?? p.base.at(-1), chew: 0, daze: 0, born: t, w: R() * 9, dir: 1, safe: 0 }; p.fam.push(a); return a; };
   // log zählt je Gen, was wirklich passiert ist. Daraus wird am Ende die Erklärung.
-  const P = cfg.teams.map((genes, i) => { const x = W * (two ? (i ? .68 : .32) : .5), y = (T + B) / 2; return { i, start: genes, fam: [], cur: { x, y }, target: { x, y }, keys: {}, boost: 0, len: 1, charge: 1, moved: false, log: {} }; });
-  const all = () => P.flatMap(p => p.fam), lead = p => plant ? p.cur : p.fam.reduce((m, a) => dist(a, p.target) < dist(m, p.target) ? a : m);
+  const P = cfg.teams.map((q, i) => { const x = W * (cfg.teams.length > 1 ? (i ? .7 : .3) : .5), y = (T + B) / 2; return { i, ...q, start: q.genes, caught: 0, fam: [], cur: { x, y }, target: { x, y }, keys: {}, boost: 0, len: 1, charge: 1, moved: false, log: {} }; });
+  const humans = P.filter(p => !p.ai), all = () => P.flatMap(p => p.fam), lead = p => plant ? p.cur : p.fam.reduce((m, a) => dist(a, p.target) < dist(m, p.target) ? a : m);
   P.forEach(p => {
     // Von jedem Gen zwei Tiere, dazu zwei ohne neues Gen zum Vergleich
     const crew = [...p.start.flatMap(i => [[i], [i]]), [], [], ...(p.start.length ? [] : [[], []])];
-    crew.forEach((genes, k) => make(p, plant ? spot(all(), two ? .06 + p.i * .47 : .08, two ? .47 + p.i * .47 : .92) : { x: p.cur.x + Math.cos(k * 2.4) * S * .6 * Math.sqrt(k), y: clampY(p.cur.y + Math.sin(k * 2.4) * S * .5 * Math.sqrt(k)) }, genes, .5 + R() * .2));
+    if (p.hunter) crew.splice(-1); if (p.ai) crew.push([], []);
+    crew.forEach((genes, k) => make(p, p.ai ? spot(all(), .1, .95) : plant ? spot(all(), two ? .06 + p.i * .47 : .08, two ? .47 + p.i * .47 : .92) : { x: p.cur.x + Math.cos(k * 2.4) * S * .6 * Math.sqrt(k), y: clampY(p.cur.y + Math.sin(k * 2.4) * S * .5 * Math.sqrt(k)) }, genes, .5 + R() * .2));
   });
   const note = (a, what, n = 1) => { for (const i of a.genes) { const o = a.p.log[i] ??= {}; o[what] = (o[what] || 0) + n; } };
   // Eine Rettung zählt für das Gen, das sie möglich gemacht hat
   const credit = (a, what) => { const i = a.genes.reduce((m, k) => (GENE[k][what] || 0) > (GENE[m]?.[what] || 0) ? k : m, null); if (i) { const o = a.p.log[i] ??= {}; o[what] = (o[what] || 0) + 1; } };
-  const counts = p => { const n = {}; for (const a of p.fam) for (const i of a.genes) n[i] = (n[i] || 0) + 1; return { size: p.fam.length, genes: n, plain: p.fam.filter(a => !a.genes.length).length, start: p.start, log: p.log }; };
+  const counts = p => { const n = {}; for (const a of p.fam) for (const i of a.genes) n[i] = (n[i] || 0) + 1; return { size: p.fam.length, genes: n, plain: p.fam.filter(a => !a.genes.length).length, start: p.start, caught: p.caught, hunter: !!p.hunter, log: p.log }; };
   const tally = () => ui.tally(P.map(counts)); tally();
   const burst = (x, y, f, n = 6) => { for (let i = 0; i < n; i++) bits.push({ x, y, vx: (R() - .5) * 220, vy: -60 - R() * 160, t: 0, f }); };
   const say = (a, text, col = '#fff') => bits.push({ x: a.x, y: a.y - S * .5, vx: 0, vy: -70, t: 0, f: 't', text, col });
-  const lose = (a, why) => { const p = a.p; if (p.fam.length <= 3) { a.e = Math.max(a.e, .3); a.safe = t + 1.5; return false; } p.fam.splice(p.fam.indexOf(a), 1); a.gone = t; gone.push(a); note(a, why); tally(); return true; };
+  const lose = (a, why) => { const p = a.p; if (p.fam.length <= (p.ai ? 1 : p.hunter ? 2 : 3)) { a.e = Math.max(a.e, .3); a.safe = t + 1.5; return false; } p.fam.splice(p.fam.indexOf(a), 1); a.gone = t; gone.push(a); note(a, why); tally(); return true; };
   const active = (a, k) => a.p.boost > 0 && a.act === k, during = k => ev === k;
 
   // ---- Leben: fressen, Kinder bekommen, vererben
@@ -77,19 +79,31 @@ async function runGame(cv, cfg, ui, alive) {
   function breed(a) {
     const p = a.p; a.e -= .5 * a.s.love ** 2; const kids = R() < a.s.twin ? 2 : 1; if (kids > 1) credit(a, 'twin');
     for (let k = 0; k < kids; k++) {
-      if (p.fam.length >= CAP) { const weak = p.fam.filter(b => b !== a).sort((x, y) => x.e - y.e)[0]; p.fam.splice(p.fam.indexOf(weak), 1); weak.gone = t; gone.push(weak); }
+      if (p.fam.length >= (p.hunter ? 9 : p.ai ? 14 : CAP)) { const weak = p.fam.filter(b => b !== a).sort((x, y) => x.e - y.e)[0]; p.fam.splice(p.fam.indexOf(weak), 1); weak.gone = t; gone.push(weak); }
       // Kinder erben die Gene. Manchmal kommt ein Gen vom zweiten Elternteil dazu.
       let genes = [...a.genes]; const mate = p.fam.filter(b => b !== a && dist(a, b) < S * 3)[0];
-      if (mate && R() < .3) { const extra = mate.genes.filter(i => !genes.includes(i))[0]; if (extra && genes.length < 3) genes.push(extra); }
+      if (mate && R() < .3) { const extra = mate.genes.filter(i => !genes.some(k => SLOT[k] === SLOT[i]))[0]; if (extra && genes.length < 3) genes.push(extra); }
       const q = plant ? spot(all()) : { x: clampX(a.x + (R() - .5) * S), y: clampY(a.y + (R() - .5) * S * .5) };
       const b = make(p, q, genes, .45); b.safe = t + .8; burst(q.x, q.y, 'h', 3); note(b, 'kids');
     }
     Sound.baby(p.fam.length % 12); tally();
   }
   const stun = (f, s) => { if (f.stun < s) { f.stun = s; Sound.boing(); burst(f.x, f.y, 's', 10); } };
+  // Gegner eines Spielers: fremde Jäger und die Tiere der anderen Seite
+  const rivals = p => hunted ? P.filter(q => !!q.hunter !== !!p.hunter).flatMap(q => q.fam) : foes;
+  const daze = (o, s) => { if (!o.p) return stun(o, s); if (o.daze < t + s) { o.daze = t + s; burst(o.x, o.y, 's', 5); } };
+  // Ein Jäger aus einem Rudel schnappt zu. Die Abwehr der Beute zählt, die Gene des Jägers zählen dagegen.
+  function bite(h, a) {
+    const s = a.s, q = h.s; h.chew = t + .7; a.safe = t + 1; const win = (own, n) => R() < own - n;
+    if (active(a, 'guard') || active(a, 'big') || active(a, 'air')) { credit(a, active(a, 'air') ? 'air' : 'arm'); daze(h, .9); return say(a, 'Geschützt!'); }
+    if (win(s.scare, q.scare * .7 + .1)) { credit(a, 'scare'); daze(h, 1.1); Sound.boing(); return say(a, 'Buh!', '#ffe45c'); }
+    if (win(s.air, q.air * .8 + (active(h, 'air') ? .5 : 0))) { credit(a, 'air'); a.hop = t; Sound.whoosh(); return say(a, 'Entwischt!'); }
+    if (win(s.arm, q.arm * .35 + (q.eff > 1.2 ? .3 : 0) + (active(h, 'snap') || active(h, 'big') ? .6 : 0))) { credit(a, 'arm'); daze(h, .7); Sound.boing(); return say(a, 'Aua, hart!'); }
+    if (!lose(a, 'caught')) return; h.p.caught++; note(h, 'prey'); h.e += .5 * q.eff; Sound.pop(); burst(a.x, a.y, 's', 8); say(a, 'Mampf!');
+  }
   const newFood = (q, x) => { const f = { x: q.x, y: q.y, end: q.y, gold: false, born: t, w: R() * 9, life: 9, vx: 0, ...x }; food.push(f); return f; };
   function addFood() {
-    const L = lead(P[R() * P.length | 0]), q = spot([...food, ...(plant ? P.map(p => p.cur) : P.map(lead))]), animal = eatRef[0] === 'A';
+    const L = lead(humans[R() * humans.length | 0]), q = spot([...food, ...(plant ? P.map(p => p.cur) : hunted && !two ? [] : P.map(lead))]), animal = eatRef[0] === 'A';
     if (plant && Math.abs(q.x - L.x) < W * .15) q.x = clampX((q.x + W * .4) % W);
     newFood(q, { y: plant ? -30 : q.y, gold: R() < .1, vx: animal ? (R() - .5) * V * .09 : 0 });
   }
@@ -99,9 +113,10 @@ async function runGame(cv, cfg, ui, alive) {
     if (p.charge < 1 || over) return; p.moved = true; p.charge = 0; p.boost = p.len = 2.4; Sound.whoosh();
     for (const a of [...p.fam]) {
       if (a.act === 'make') { a.e += .12; burst(a.x, a.y, 's', 3); }
-      if (a.act === 'snap') foes.filter(f => dist(f, a) < S * 2.2).forEach(f => stun(f, 2));
-      if (a.act === 'flash') foes.filter(f => dist(f, a) < S * 2.6).forEach(f => { credit(a, 'scare'); stun(f, 1.6); });
-      if (a.act === 'stone' && foes.length && shots.length < 4) shots.push({ x: a.x, y: a.y, to: foes[0] });
+      const near = k => rivals(p).filter(f => dist(f, a) < S * k).sort((x, y) => dist(x, a) - dist(y, a)).slice(0, 3);
+      if (a.act === 'snap') near(p.hunter ? 1.5 : 2.2).forEach(f => daze(f, p.hunter ? .8 : 2));
+      if (a.act === 'flash') near(2.6).forEach(f => { credit(a, 'scare'); daze(f, 1.6); });
+      if (a.act === 'stone' && shots.length < 4) { const to = near(9)[0]; if (to) shots.push({ x: a.x, y: a.y, to }); }
       if (a.act === 'web' && webs.length < 3) webs.push({ x: a.x, y: a.y, t: 0, a });
     }
   }
@@ -109,18 +124,19 @@ async function runGame(cv, cfg, ui, alive) {
   // ---- Eingabe: Tasten, Finger, Maus
   const held = new Map(), at = ev => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
   const steer = (p, q) => { p.moved = true; p.byKey = false; p.target.x = q.x; p.target.y = q.y; };
-  const down = e => { e.preventDefault(); const q = at(e), p = P.filter(p => ![...held.values()].includes(p)).sort((a, b) => dist(lead(a), q) - dist(lead(b), q))[0]; if (p) { held.set(e.pointerId, p); steer(p, q); } };
-  const move = e => { const p = held.get(e.pointerId) || (!two && e.pointerType === 'mouse' && P[0]); if (p) steer(p, at(e)); };
+  const down = e => { e.preventDefault(); const q = at(e), p = humans.filter(p => ![...held.values()].includes(p)).sort((a, b) => dist(lead(a), q) - dist(lead(b), q))[0]; if (p) { held.set(e.pointerId, p); steer(p, q); } };
+  const move = e => { const p = held.get(e.pointerId) || (!two && e.pointerType === 'mouse' && humans[0]); if (p) steer(p, at(e)); };
   const up = e => held.delete(e.pointerId);
-  const key = e => { const k = keyFor(e.code, two); if (!k) return; e.preventDefault(); const p = P[k[0]], on = e.type === 'keydown'; if (k[1] === 'go') { if (on && !e.repeat) fire(p); } else { p.keys[k[1]] = on; if (on) p.moved = p.byKey = true; } };
+  const key = e => { const k = keyFor(e.code, two); if (!k) return; e.preventDefault(); const p = humans[k[0]], on = e.type === 'keydown'; if (k[1] === 'go') { if (on && !e.repeat) fire(p); } else { p.keys[k[1]] = on; if (on) p.moved = p.byKey = true; } };
   const blur = () => P.forEach(p => { p.keys = {}; });
-  cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); ui.power.forEach((b, i) => { b.onpointerdown = e => { e.preventDefault(); fire(P[i]); }; });
+  cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); ui.power.forEach((b, i) => { b.onpointerdown = e => { e.preventDefault(); fire(humans[i]); }; });
   const wired = [['keydown', key], ['keyup', key], ['blur', blur], ['resize', fit], ['pointerup', up], ['pointercancel', up]]; wired.forEach(([n, f]) => addEventListener(n, f));
   const off = () => wired.forEach(([n, f]) => removeEventListener(n, f));
 
   // ---- Ein Zeitschritt
   function updatePlayer(p, dt) {
-    p.boost = Math.max(0, p.boost - dt); if (!p.boost) p.charge = Math.min(1, p.charge + dt / 4.5); ui.charge(p.i, p.boost ? 0 : p.charge);
+    p.boost = Math.max(0, p.boost - dt); if (!p.boost) p.charge = Math.min(1, p.charge + dt / 4.5); if (!p.ai) ui.charge(p.i, p.boost ? 0 : p.charge);
+    if (!p.fam.length) return;
     const L = lead(p), run = V * .42, dx = (p.keys.r ? 1 : 0) - (p.keys.l ? 1 : 0), dy = (p.keys.d ? 1 : 0) - (p.keys.u ? 1 : 0);
     if (dx || dy) { const n = Math.hypot(dx, dy), from = plant ? L : p.target, v = plant ? S * 1.6 : V * .62 * dt; p.target.x = from.x + dx / n * v; p.target.y = from.y + dy / n * v; p.glide = true; }
     else if (p.byKey && p.glide) { p.glide = false; if (plant) { p.target.x = L.x; p.target.y = L.y; } }
@@ -131,26 +147,33 @@ async function runGame(cv, cfg, ui, alive) {
       const reach = S * .5 * s.reach * blind * (active(a, 'grab') ? 1.8 : 1) * (active(a, 'big') ? 1.3 : 1);
       if (!plant) {
         // Tiere folgen dem Spieler und holen sich selbst Futter, das in der Nähe liegt
-        const n = i ? .62 * Math.sqrt(i) : 0; let gx = p.target.x + Math.cos(i * 2.4) * n * S, gy = p.target.y + Math.sin(i * 2.4) * n * S * .8;
-        let f0, best = S * 1.5 * s.reach * blind; for (const f of food) { const d = dist(a, f); if (!f.dead && d < best && dist(f, p.target) < S * 2.6) { best = d; f0 = f; } } if (f0) { gx = f0.x; gy = f0.y; }
-        const ex = gx - a.x, ey = gy - a.y, d = Math.hypot(ex, ey) || 1, v = Math.min(run * s.spd * blind * (active(a, 'dash') ? 1.8 : active(a, 'air') ? 1.4 : sleep ? .4 : 1), d * 7);
+        const n = i ? .62 * Math.sqrt(i) : 0; const goal = p.hunter ? rivals(p).filter(f => f.safe < t && !active(f, 'hide')) : food; let gx = p.target.x + Math.cos(i * 2.4) * n * S, gy = p.target.y + Math.sin(i * 2.4) * n * S * .8;
+        let f0, best = S * (p.ai ? 9 : p.hunter ? 1.9 : 1.5) * s.reach * blind; for (const f of goal) { const d = dist(a, f); if (!f.dead && d < best && (p.ai || dist(f, p.target) < S * 2.6)) { best = d; f0 = f; } } if (f0) { gx = f0.x; gy = f0.y; } let pace = p.hunter ? 1.06 : 1;
+        if (p.ai) { // wilde Beute läuft für sich, frisst und flieht
+          pace = .5; if (!f0) { gx = a.x + Math.cos(t * .7 + a.w) * S; gy = a.y + Math.sin(t * .9 + a.w) * S; }
+          const h = rivals(p).reduce((m, q) => dist(q, a) * (1 + q.s.hide) < (m ? dist(m, a) * (1 + m.s.hide) : 1e9) ? q : m, null), seen = h && dist(h, a) < S * 2.5 * (1 - .6 * h.s.hide) * (active(h, 'hide') ? .3 : 1);
+          if (seen) { pace = .74; gx = a.x + (a.x - h.x) * 2 + (W / 2 - a.x) * .5; gy = a.y + (a.y - h.y) * 2 + ((T + B) / 2 - a.y) * .5; }
+        }
+        const ex = gx - a.x, ey = gy - a.y, d = Math.hypot(ex, ey) || 1, v = a.daze > t || a.chew > t ? 0 : Math.min(run * pace * s.spd * blind * (active(a, 'dash') ? 1.8 : active(a, 'air') ? 1.4 : sleep ? .4 : 1), d * 7);
         a.vx += (ex / d * v - a.vx) * Math.min(1, dt * 9); a.vy += (ey / d * v - a.vy) * Math.min(1, dt * 9);
         if (during('sturm') && !s.grip) a.vx += V * 2.4 * Math.sin(evT * 1.1 + .5) * dt;
         a.x = clampX(a.x + a.vx * dt); a.y = clampY(a.y + a.vy * dt); if (Math.abs(a.vx) > 18) a.dir = a.vx > 0 ? 1 : -1;
       }
-      for (const f of food) if (!f.dead) { const d = dist(a, f); if (d < reach * (plant ? 1.15 : 1)) eat(a, f); else if (active(a, 'grab') && d < reach * 2.2) { f.pull = a; f.pullT = t; const v = V * .8 * dt / d; f.x += (a.x - f.x) * v; f.y += (a.y - f.y) * v; } }
+      if (p.hunter) {
+        if (a.daze < t && a.chew < t) for (const f of rivals(p)) { const d = dist(a, f); if (active(a, 'grab') && f.safe < t && d < S * 2) { f.x += (a.x - f.x) * dt * 2; f.y += (a.y - f.y) * dt * 2; f.pull = a; } if (f.safe < t && d < S * .2 + reach * .8) { bite(a, f); break; } }
+      } else for (const f of food) if (!f.dead) { const d = dist(a, f); if (d < reach * (plant ? 1.15 : 1)) eat(a, f); else if (active(a, 'grab') && d < reach * 2.2) { f.pull = a; f.pullT = t; const v = V * .8 * dt / d; f.x += (a.x - f.x) * v; f.y += (a.y - f.y) * v; } }
       // Energie: Hunger, Licht und Wetter
-      let use = .048 * s.up * (sleep ? 0 : 1), hurt = '';
+      let use = (p.hunter ? .04 : p.ai ? .03 : .048) * s.up * (sleep ? 0 : 1), hurt = '';
       if (during('kalt')) { use += .17 * (1 - s.cold); hurt = 'froze'; } if (during('hitze')) { use += .17 * (1 - Math.max(-.6, s.dry)); hurt = 'dried'; }
       if (s.light) { const n = s.light * (during('licht') ? 3 : during('nacht') ? 0 : 1) * dt; a.e += n; note(a, 'light', n); } if (plant) a.e += (during('licht') ? .03 : during('nacht') ? 0 : .012) * dt;
       a.e -= use * dt; if (hurt && (hurt === 'froze' ? s.cold : s.dry) > .4) note(a, hurt === 'froze' ? 'cold' : 'dry', dt); if (during('nacht') && s.dark > .3) note(a, 'dark', dt);
       if (a.e <= 0) { if (lose(a, hurt || 'starved')) burst(a.x, a.y, 's', 5); } else if (a.e >= s.love && t > a.born + 1.2) breed(a);
     });
     if (plant) for (const f of food) if (!f.dead && dist(p.cur, f) < S * .7) { const a = p.fam.reduce((m, q) => dist(q, f) / q.s.reach < dist(m, f) / m.s.reach ? q : m); f.pull = a; eat(a, f); bits.push({ line: [f.x, f.y, a.x, a.y], x: 0, y: 0, vx: 0, vy: 0, t: 0, f: 'l' }); }
-    for (const b of bubbles) if (!b.dead && (plant ? dist(p.cur, b) < S * .8 : p.fam.some(a => dist(a, b) < S * .75))) {
+    if (!p.ai) for (const b of bubbles) if (!b.dead && (plant ? dist(p.cur, b) < S * .8 : p.fam.some(a => dist(a, b) < S * .75))) {
       // Mutation: die nächsten Tiere bekommen das neue Gen
       b.dead = true; Sound.yes(); burst(b.x, b.y, 'h', 6);
-      p.fam.filter(a => !a.genes.includes(b.i) && a.genes.length < 3).sort((x, y) => dist(x, b) - dist(y, b)).slice(0, 2).forEach(a => { a.genes = [b.i, ...a.genes]; a.s = statsOf([...base, ...a.genes], mode); a.look = look(from, [...base, ...a.genes]); a.act = GENE[b.i].act; a.tool = b.i; a.safe = t + 1.5; a.glow = t; });
+      p.fam.filter(a => !a.genes.includes(b.i) && a.genes.length < 3).sort((x, y) => dist(x, b) - dist(y, b)).slice(0, 2).forEach(a => { a.genes = [b.i, ...a.genes.filter(k => SLOT[k] !== SLOT[b.i])]; a.s = statsOf(p.base, a.genes, mode); a.look = look(p.kin, merge(p.base, a.genes)); a.act = GENE[b.i].act; a.tool = b.i; a.safe = t + 1.5; a.glow = t; });
       say(b, GENE[b.i].n + '!', '#ffe45c'); tally();
     }
   }
@@ -179,24 +202,26 @@ async function runGame(cv, cfg, ui, alive) {
     if (mode === 'swim') T = T0 + (B - T0) * (during('hitze') ? .32 * Math.sin(Math.min(1, evT / evLen) * Math.PI) : 0); // bei Hitze sinkt das Wasser
     spawn -= dt; if (spawn < 0 && food.length < (two ? 20 : 15)) { addFood(); spawn = .36 * (two ? .6 : 1) * (during('fest') ? .3 : during('kalt') || during('hitze') ? 1.35 : 1); }
     if (hunt.length && t > hunt[0] && bubbles.length < 3) {
-      hunt.shift(); const known = [...new Set([...base, ...P.flatMap(p => p.fam.flatMap(a => a.genes)), ...bubbles.map(b => b.i)])], free = pool.filter(i => !known.includes(i)), i = free[R() * free.length | 0];
-      if (i) { icon(i); bubbles.push({ i, ...spot([...P.map(lead), ...bubbles]), born: t, w: R() * 9 }); }
+      hunt.shift(); const known = [...new Set([...humans.flatMap(p => p.base), ...humans.flatMap(p => p.fam.flatMap(a => a.genes)), ...bubbles.map(b => b.i)])], free = pool.filter(i => !known.includes(i)), i = free[R() * free.length | 0];
+      if (i) { icon(i); bubbles.push({ i, ...spot([...humans.map(lead), ...bubbles]), born: t, w: R() * 9 }); }
     }
     for (const b of bubbles) { b.x = clampX(b.x + Math.cos(t * .9 + b.w) * S * .5 * dt); b.y = clampY(b.y + Math.sin(t * 1.3 + b.w) * S * .4 * dt); if (t - b.born > 8) b.dead = true; }
     for (const p of P) updatePlayer(p, dt);
+    // Sind nur noch wenige Beutetiere da, wandern neue vom Rand ein
+    for (const p of P) if (p.ai && p.fam.length < 6 && (p.come = (p.come || 0) + dt) > .8) { p.come = 0; const x = R() < .5 ? S * .5 : W - S * .5, a = make(p, { x, y: clampY(T + R() * (B - T)) }, p.fam.length ? [...p.fam[R() * p.fam.length | 0].genes] : [], .5); a.safe = t + 1; tally(); }
     for (const f of food) {
       if (plant && f.y < f.end) f.y += V * .3 * dt; if (during('sturm')) f.x += V * .25 * Math.sin(evT * 1.1 + .5) * dt;
       if (f.vx) { f.x += f.vx * dt; if (f.x < S * .4 || f.x > W - S * .4) f.vx *= -1; } f.x = clampX(f.x); if (!plant) f.y = Math.max(f.y, T + S * .3); if (t - f.born > f.life) f.dead = true;
     }
-    for (const w of webs) { w.t += dt; for (const f of food) if (!f.dead && dist(f, w) < S * 1.3 && R() < dt * 2.5) eat(w.a.gone ? w.a.p.fam[0] : w.a, f); foes.forEach(f => { if (dist(f, w) < S * 1.3) stun(f, .8); }); }
-    for (const s of shots) { const d = dist(s, s.to) || 1, v = V * 1.5 * dt; if (d < Math.max(v, S * .5)) { s.dead = true; stun(s.to, 2); } else { s.x += (s.to.x - s.x) / d * v; s.y += (s.to.y - s.y) / d * v; } }
-    if (t > 1.8 && !foes.length) addFoe(); foes.forEach(h => updateFoe(h, dt));
+    for (const w of webs) { w.t += dt; for (const f of food) if (!f.dead && dist(f, w) < S * 1.3 && R() < dt * 2.5) !w.a.p.hunter && w.a.p.fam.length && eat(w.a.gone ? w.a.p.fam[0] : w.a, f); rivals(w.a.p).forEach(f => { if (dist(f, w) < S * 1.3) daze(f, .5); }); }
+    for (const s of shots) { const d = dist(s, s.to) || 1, v = V * 1.5 * dt; if (d < Math.max(v, S * .5)) { s.dead = true; daze(s.to, 2); } else { s.x += (s.to.x - s.x) / d * v; s.y += (s.to.y - s.y) / d * v; } }
+    if (!hunted && t > 1.8 && !foes.length) addFoe(); foes.forEach(h => updateFoe(h, dt));
     if (during('steine')) { rockT -= dt; if (rockT < 0) { rockT = .75; const a = all(), q = R() < .6 ? a[R() * a.length | 0] : spot(rocks); rocks.push({ x: q.x, y: q.y, t: 0 }); } }
     for (const r of rocks) { r.t += dt; if (r.t > 1.3 && !r.hit) { r.hit = true; burst(r.x, r.y, 'r', 8); for (const a of all()) if (dist(a, r) < S * .6 && a.safe < t) { if (active(a, 'guard') || active(a, 'air') || R() < Math.max(a.s.arm, a.s.air)) { credit(a, a.s.arm >= a.s.air ? 'arm' : 'air'); a.safe = t + 1; } else lose(a, 'rock'); } } }
     for (const [list, dead] of [[food, f => f.dead], [bubbles, b => b.dead], [webs, w => w.t > 4], [shots, s => s.dead], [rocks, r => r.t > 1.6]]) for (let i = list.length; i--;) if (dead(list[i])) list.splice(i, 1);
     if (t >= ROUND) { over = t; ev = null; ui.event(null); Sound.yes(); all().forEach(a => burst(a.x, a.y, 'h', 2)); }
   }
-  cv.game = { P, food, foes, bubbles, fire, steer, lead, update, counts, get S() { return S; }, get T() { return T; }, get over() { return over; } }; // für Tests
+  cv.game = { P, food, foes, bubbles, rivals, fire, steer, lead, update, counts, get S() { return S; }, get T() { return T; }, get over() { return over; } }; // für Tests
 
   // ---- Zeichnen
   const disc = (x, y, r, f) => { g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
@@ -211,20 +236,21 @@ async function runGame(cv, cfg, ui, alive) {
     g.save(); g.translate(f.x, y); if (f.vx < 0) g.scale(-1, 1); g.drawImage(prey, -r, -r, r * 2, r * 2); g.restore(); g.globalAlpha = 1;
   }
   function drawBeing(a) {
-    const p = a.p, fade = a.gone ? Math.max(0, 1 - (t - a.gone) / .8) : 1, grow = Math.min(1, .35 + (t - a.born) / 1.1), z = S * grow; if (!fade) return;
+    const p = a.p, fade = a.gone ? Math.max(0, 1 - (t - a.gone) / .8) : 1, grow = Math.min(1, .35 + (t - a.born) / 1.1), z = S * grow * (p.hunter ? 1.25 : p.ai ? .9 : 1); if (!fade) return;
     const on = k => !a.gone && active(a, k), act = !a.gone && p.boost > 0, u = act ? 1 - p.boost / p.len : 0, wob = calm ? 0 : 1, icy = during('kalt') && a.s.cold < .5, weak = a.e < .22;
     const hop = a.hop && t - a.hop < .6 ? Math.sin((t - a.hop) / .6 * Math.PI) * S * .7 : 0, lift = hop + (on('air') ? Math.max(0, Math.sin(u * Math.PI)) ** .5 * S * .7 : 0);
-    g.fillStyle = PCOL[p.i] + '55'; g.strokeStyle = PCOL[p.i]; g.lineWidth = 2.5; g.beginPath(); g.ellipse(a.x, a.y + S * .4, z * .4, z * .13, 0, 0, 7); g.fill(); if (two) g.stroke();
+    g.fillStyle = p.ai ? 'rgba(20,30,50,.18)' : PCOL[p.i] + '55'; g.strokeStyle = PCOL[p.i]; g.lineWidth = 2.5; g.beginPath(); g.ellipse(a.x, a.y + S * .4, z * .4, z * .13, 0, 0, 7); g.fill(); if (two) g.stroke();
     if (a.glow && t - a.glow < 1.5) disc(a.x, a.y, S * .7, 'rgba(255,228,92,.45)');
     g.save(); g.globalAlpha = fade * (on('hide') ? .35 : 1); g.translate(a.x + (icy && wob ? Math.sin(t * 45) * 2 : 0), a.y - lift + (wob && !plant ? Math.sin(t * 6 + a.w) * 3 : 0)); if (a.dir < 0) g.scale(-1, 1); g.rotate(wob * Math.sin(t * 5 + a.w) * .06);
     if (on('guard') && HIDE[a.tool] && icons[a.tool]?.im) { g.rotate(wob * Math.sin(t * 16) * .05); g.drawImage(icons[a.tool].im, -z * .55, -z * .55, z * 1.1, z * 1.1); }
     else {
-      const k = on('big') ? 1.35 : on('snap') ? 1.18 : on('flash') ? 1.1 + Math.sin(t * 20) * .1 : 1, w = z * 1.5 * k, beat = act ? 1 : .35, L = a.look.main ? a.look : look(from, base);
+      const k = on('big') ? 1.35 : on('snap') ? 1.18 : on('flash') ? 1.1 + Math.sin(t * 20) * .1 : 1, w = z * 1.5 * k, beat = act ? 1 : .35, L = a.look.main ? a.look : look(p.kin, p.base);
       if (L.back) { g.save(); if (L.air) g.scale(1, 1 + wob * Math.sin(t * (act ? 26 : 7)) * .2 * beat); else g.rotate(wob * Math.sin(t * (act ? 22 : 7) + a.w) * .16 * beat); g.drawImage(L.back, -w / 2, -w / 2, w, w); g.restore(); }
       if (L.main) g.drawImage(L.main, -w / 2, -w / 2, w, w);
     }
     g.restore(); if (a.gone) return;
-    if (weak) { const y = a.y - S * .62; disc(a.x, y, S * .17, '#fff'); g.fillStyle = '#c9303b'; g.font = `800 ${S * .26}px Grandstander,sans-serif`; g.textAlign = 'center'; g.fillText('!', a.x, y + S * .1); g.textAlign = 'start'; }
+    if (a.daze > t) for (let i = 0; i < 3; i++) { const w = t * 5 + i * 2.1; disc(a.x + Math.cos(w) * z * .35, a.y - z * .5 + Math.sin(w) * z * .1, 5, '#ffe45c'); }
+    if (weak && !p.ai) { const y = a.y - S * .62; disc(a.x, y, S * .17, '#fff'); g.fillStyle = '#c9303b'; g.font = `800 ${S * .26}px Grandstander,sans-serif`; g.textAlign = 'center'; g.fillText('!', a.x, y + S * .1); g.textAlign = 'start'; }
     if (on('guard') && !HIDE[a.tool]) { g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(a.x, a.y, S * .6, 0, 7); g.stroke(); }
     if (on('dash')) for (const q of [-.18, .12]) line(a.x - a.vx * .08, a.y + q * S, a.x - a.vx * .18, a.y + q * S, 'rgba(255,255,255,.8)', 4);
     if (on('make')) { g.fillStyle = `rgba(255,236,130,${.4 * (1 - u)})`; g.beginPath(); g.moveTo(a.x - S * .15, 0); g.lineTo(a.x + S * .15, 0); g.lineTo(a.x + S * .5, a.y + S * .4); g.lineTo(a.x - S * .5, a.y + S * .4); g.fill(); }
@@ -249,7 +275,7 @@ async function runGame(cv, cfg, ui, alive) {
     if (ev === 'sturm') for (const f of flakes) { const x = ((f[0] * W + Math.cos(evT * 1.1 + .5) * -W * .9 * f[2]) % W + W) % W; line(x, f[1] * H, x + 40 * f[2], f[1] * H, `rgba(255,255,255,${.55 * k})`, 3); }
     if (ev === 'nacht') { // Tiere mit guten Augen sehen im Dunkeln mehr
       dark.width = W / 2; dark.height = H / 2; const n = dark.getContext('2d'); n.scale(.5, .5); n.fillStyle = `rgba(10,14,48,${.66 * k})`; n.fillRect(0, 0, W, H); n.globalCompositeOperation = 'destination-out';
-      for (const p of P) for (const a of plant ? [p.cur, ...p.fam] : p.fam) { const r = S * (.8 + 1.1 * (a.s?.dark || 0)), q = n.createRadialGradient(a.x, a.y, r * .5, a.x, a.y, r); q.addColorStop(0, '#000'); q.addColorStop(1, 'transparent'); n.fillStyle = q; n.beginPath(); n.arc(a.x, a.y, r, 0, 7); n.fill(); }
+      for (const p of humans) for (const a of plant ? [p.cur, ...p.fam] : p.fam) { const r = S * (.8 + 1.1 * (a.s?.dark || 0)), q = n.createRadialGradient(a.x, a.y, r * .5, a.x, a.y, r); q.addColorStop(0, '#000'); q.addColorStop(1, 'transparent'); n.fillStyle = q; n.beginPath(); n.arc(a.x, a.y, r, 0, 7); n.fill(); }
       g.drawImage(dark, 0, 0, W, H);
     }
   }
@@ -261,14 +287,14 @@ async function runGame(cv, cfg, ui, alive) {
     for (const s of shots) { disc(s.x, s.y, S * .18, '#6f7a8c'); disc(s.x - 4, s.y - 5, S * .06, '#c9d2de'); }
     weather(true);
     for (const b of bubbles) { const r = S * .5 * Math.min(1, (t - b.born) * 3), y = b.y + (calm ? 0 : Math.sin(t * 3 + b.w) * 5); g.globalAlpha = Math.min(1, 8 - (t - b.born)); disc(b.x, y, r * 1.35, 'rgba(255,228,92,.4)'); disc(b.x, y, r, '#fff'); g.strokeStyle = '#a52be6'; g.lineWidth = 5; g.setLineDash([12, 8]); g.lineDashOffset = -t * 30; g.beginPath(); g.arc(b.x, y, r, 0, 7); g.stroke(); g.setLineDash([]); img(icons[b.i]?.im, b.x, y, r * 1.4); g.globalAlpha = 1; }
-    if (plant) for (const p of P) { const r = S * .38 + (calm ? 0 : Math.sin(t * 6) * 2); disc(p.cur.x, p.cur.y, r + 6, PCOL[p.i]); disc(p.cur.x, p.cur.y, r, '#fff'); img(prey, p.cur.x, p.cur.y, r * 1.4); }
+    if (plant) for (const p of humans) { const r = S * .38 + (calm ? 0 : Math.sin(t * 6) * 2); disc(p.cur.x, p.cur.y, r + 6, PCOL[p.i]); disc(p.cur.x, p.cur.y, r, '#fff'); img(prey, p.cur.x, p.cur.y, r * 1.4); }
     for (const r of rocks) if (r.t < 1.3) { const u = 1 - r.t / 1.3, x = r.x - u * W * .3, y = r.y - u * H; line(x - S * .5, y - S * 1.1, x, y, '#ffb52e', S * .3); disc(x, y, S * .27, '#6d5145'); disc(x - 5, y - 6, S * .08, '#8f6f5f'); }
-    if (!plant && !over) for (const p of P) if (p.moved) { g.strokeStyle = two ? PCOL[p.i] : 'rgba(255,255,255,.75)'; g.lineWidth = 4; g.setLineDash([10, 10]); g.lineDashOffset = -t * 30; g.beginPath(); g.arc(p.target.x, p.target.y, S * .6, 0, 7); g.stroke(); g.setLineDash([]); }
+    if (!plant && !over) for (const p of humans) if (p.moved) { g.strokeStyle = two ? PCOL[p.i] : 'rgba(255,255,255,.75)'; g.lineWidth = 4; g.setLineDash([10, 10]); g.lineDashOffset = -t * 30; g.beginPath(); g.arc(p.target.x, p.target.y, S * .6, 0, 7); g.stroke(); g.setLineDash([]); }
     for (const b of bits) {
       g.globalAlpha = Math.max(0, 1 - b.t / (b.f === 't' ? 1.1 : .8));
       if (b.f === 'h') heart(b.x, b.y, 11); else if (b.f === 'l') line(...b.line, '#fff3b8', 6, 30); else if (b.f === 't') { g.font = `800 ${Math.max(17, S * .27)}px Grandstander,sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = INK; g.strokeText(b.text, b.x, b.y); g.fillStyle = b.col; g.fillText(b.text, b.x, b.y); g.textAlign = 'start'; } else disc(b.x, b.y, b.f === 'r' ? 7 : 4, b.f === 'r' ? '#6d5145' : '#fff6b8');
     } g.globalAlpha = 1;
-    if (two) for (const p of P) { const L = lead(p), y = L.y - S * .85; disc(L.x, y, 15, PCOL[p.i]); g.fillStyle = '#fff'; g.font = '800 19px Grandstander,sans-serif'; g.textAlign = 'center'; g.fillText(p.i + 1, L.x, y + 7); g.textAlign = 'start'; }
+    if (two) for (const p of humans) { const L = lead(p), y = L.y - S * .85; disc(L.x, y, 15, PCOL[p.i]); g.fillStyle = '#fff'; g.font = '800 19px Grandstander,sans-serif'; g.textAlign = 'center'; g.fillText(p.i + 1, L.x, y + 7); g.textAlign = 'start'; }
     g.restore();
   }
   return new Promise(done => {
