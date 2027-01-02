@@ -12,7 +12,9 @@ Ein Browserspiel über Evolution für Kinder ab der 1. Klasse. Aus der Zelle Blu
 | 2 Spieler, Orange | WASD | Leertaste |
 | 2 Spieler, Lila | Pfeiltasten | Enter |
 
-Finger und Maus gehen auch. Zu zweit am Tablet führt jeder Finger die nächste Familie. Alle Menüs lassen sich mit denselben Tasten bedienen, Escape geht zurück.
+**Tablet ohne Tastatur:** Allein läuft die Familie dem Finger nach. Zu zweit steuert Orange auf der linken Bildhälfte und Lila auf der rechten, wie mit einem Steuerknüppel. Jeder hat einen eigenen Kraft-Knopf. Über „Zum Startbildschirm“ läuft das Spiel ohne Browserleiste (`manifest.webmanifest`).
+
+Die Maus geht auch. Alle Menüs lassen sich mit denselben Tasten bedienen, Escape geht zurück.
 
 ## Rollen
 
@@ -63,4 +65,4 @@ Der Spielstand liegt nur im `localStorage`. Die Schriften Andika und Grandstande
 
 ## Versionen
 
-Die Nummer steht auf dem Startbild unten rechts, die Neuerungen stehen unter „Für Erwachsene“. Aufbau: große Umbauten, neue Funktionen, Korrekturen (5.0.0). Für eine neue Version oben in `js/version.js` eine Zeile ergänzen und in `index.html` alle `?v=` auf dieselbe Nummer setzen. So laden Browser nach einem Update sofort die neuen Dateien.
+Die Nummer steht auf dem Startbild unten rechts, die Neuerungen stehen unter „Für Erwachsene“. Aufbau: große Umbauten, neue Funktionen, Korrekturen (5.1.0). Für eine neue Version oben in `js/version.js` eine Zeile ergänzen und in `index.html` alle `?v=` auf dieselbe Nummer setzen. So laden Browser nach einem Update sofort die neuen Dateien.

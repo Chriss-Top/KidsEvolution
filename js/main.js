@@ -32,7 +32,12 @@
     app.scrollTop = 0; return run;
   }
   const DNA = '<svg viewBox="0 0 200 200" aria-hidden="true"><path d="M62 10C62 70 138 70 138 100S62 130 62 190" fill="none" stroke="#ff5f57" stroke-width="17" stroke-linecap="round"/><path d="M66 34H134M88 62H112M88 138H112M66 166H134" stroke="#ffd23f" stroke-width="11" stroke-linecap="round"/><path d="M138 10C138 70 62 70 62 100S138 130 138 190" fill="none" stroke="#2f8fd8" stroke-width="17" stroke-linecap="round"/></svg>';
-  const NAME = ['Orange', 'Lila'], fine = matchMedia('(any-pointer: fine)').matches || !matchMedia('(pointer: coarse)').matches;
+  const FINGER = '<svg class="finger" viewBox="0 0 200 200" aria-hidden="true"><path d="M78 112V42a17 17 0 0 1 34 0v52l44 12q18 6 15 26l-9 40q-3 16-20 16h-38q-14 0-22-12l-38-50q-8-12 3-20t21 2z" fill="#fff" stroke="#1d2b45" stroke-width="9" stroke-linejoin="round"/></svg>';
+  const NAME = ['Orange', 'Lila'], full = document.documentElement.requestFullscreen && document.fullscreenEnabled;
+  // Tasten-Hinweise oder Finger-Hinweise? Es zählt, womit zuletzt gespielt wurde. Ein Tablet mit Stift bleibt ein Tablet.
+  let fine = !matchMedia('(pointer: coarse)').matches;
+  addEventListener('pointerdown', ev => { if (ev.pointerType === 'touch') fine = false; else if (ev.pointerType === 'mouse') fine = true; }, true);
+  addEventListener('contextmenu', ev => { if (!fine) ev.preventDefault(); });
   // Tasten-Bilder: Spieler a (WASD) und b (Pfeile)
   const caps = (which, go) => `<span class="caps"><span class="pad">${(which === 'a' ? ['W', 'A', 'S', 'D'] : ['↑', '←', '↓', '→']).map(k => `<kbd>${k}</kbd>`).join('')}</span>${go ? `<kbd class="wide">${which === 'a' ? 'Leertaste' : 'Enter'}</kbd>` : ''}</span>`;
   // Nahrungskette: wer frisst wen in dieser Runde
@@ -52,11 +57,12 @@
     scene('urmeer'); const more = S.age > 0, solo = k => drawKin({ mode: 'swim', age: 0, ...k }, []);
     show('start', `<header><h1>Blubb und die Ur-Ur-Enkel</h1><p>Misch die Gene und schau, was sich durchsetzt!</p></header>${own()}
       <div class="row"><button id="go" class="big mode">${solo()}<span>1 Spieler</span></button><button id="go2" class="big mode duo">${solo()}${solo({ tint: -60 })}<span>2 Spieler</span></button></div>
-      <div class="row foot">${more ? '<button id="new" class="link">Von vorne anfangen</button>' : ''}<button id="adult" class="link">Für Erwachsene</button></div><p class="version">Version ${VERSION}</p>`);
+      <div class="row foot">${more ? '<button id="new" class="link">Von vorne anfangen</button>' : ''}<button id="adult" class="link">Für Erwachsene</button>${full ? '<button id="full" class="link">Vollbild</button>' : ''}</div><p class="version">Version ${VERSION}</p>`);
     if (more) $('when').textContent = step();
     const go = two => { Sound.tap(); S.two = two; wins = [0, 0]; save(); roles(); };
     $('go').onclick = () => go(false); $('go2').onclick = () => go(true);
     if ($('new')) $('new').onclick = () => { Sound.tap(); S = { ...S, ...fresh() }; save(); start(); };
+    if (full) $('full').onclick = () => { Sound.tap(); if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); };
     $('adult').onclick = adults; focusLater($(S.two ? 'go2' : 'go'));
   }
 
@@ -141,7 +147,7 @@
     const me = show(`play${two ? ' two' : ''}${prey ? ' prey' : ''}`, `<canvas id="cv" role="img" aria-label="Spielfeld. Steuern mit Tasten, Finger oder Maus."></canvas>
       <div class="tally">${sides.map((q, p) => `<div class="team p${p}${q.ai ? ' ai' : ''}">${S.hunt ? `<span class="who">${q.hunter ? 'Jäger' : q.ai ? 'Beute' : 'Familie'}</span>` : ''}</div>`).join('')}<div class="time"><u></u></div></div>
       <div id="event" aria-live="polite"></div>
-      <div class="how">${title ? `<p class="find">${title}</p>` : ''}${fine || S.hunt && two ? teams.map((_, p) => `<p class="p${p}">${two ? `<b>${NAME[p]}${ROLE(p)}</b>` : ''}${fine ? caps(two ? 'ab'[p] : 'b', false) : ''}</p>`).join('') : `<p>${prey ? 'Führe dein Rudel!' : 'Führe deine Familie!'}</p>`}${prey ? '<p class="danger">Fang die Beute!</p>' : S.hunt ? '' : `<p class="danger">${svg(beast(foe), 'overflow="visible"')}<span>${foe[2]}!</span></p>`}</div>
+      <div class="how">${title ? `<p class="find">${title}</p>` : ''}${fine || two ? teams.map((_, p) => `<p class="p${p}">${two ? `<b>${NAME[p]}${ROLE(p)}</b>` : ''}${fine ? caps(two ? 'ab'[p] : 'b', false) : FINGER}</p>`).join('') : `<p>${FINGER}<span>Zieh mit dem Finger!</span></p>`}${prey ? '<p class="danger">Fang die Beute!</p>' : S.hunt ? '' : `<p class="danger">${svg(beast(foe), 'overflow="visible"')}<span>${foe[2]}!</span></p>`}</div>
       ${teams.map((_, p) => `<button class="power p${p}" tabindex="-1" aria-label="Kraft: Alle setzen ihre Gene ein">${DNA}<em>Gen-Kraft!</em>${fine ? `<kbd>${two && p ? 'Enter' : 'Leertaste'}</kbd>` : ''}</button>`).join('')}`);
     $('b-tree').hidden = true; $('when').textContent = 'Was setzt sich durch?';
     const pw = [...app.querySelectorAll('.power')], rows = [...app.querySelectorAll('.team')], bar = app.querySelector('.time u'), full = [], chips = rows.map(() => ({}));
@@ -155,7 +161,7 @@
       event: k => { const e = $('event'); if (e) e.innerHTML = k ? `<p>${drawEvent(k)}<span>${EVENT[k].n}!</span></p>` : ''; },
     };
     const pool = poolOf(S.genes, k, S.hunt).filter(i => !(S.hunt && S.other.includes(i)));
-    const res = await runGame($('cv'), { teams: sides, chain: links, events, finds, pool }, ui, () => me === run);
+    const res = await runGame($('cv'), { teams: sides, touch: !fine, chain: links, events, finds, pool }, ui, () => me === run);
     if (me === run && res) result(res);
   }
 
@@ -230,7 +236,7 @@
     sheet(`<h2>Für Erwachsene</h2><p>Hinter jeder Runde steckt eine kleine Simulation. Jedes Tier hat eigene Gene, sammelt Energie und vererbt an seine Kinder. Das Ergebnis steht vorher nicht fest: Futter, Jäger, Wetter und Zufall entscheiden. Ein Gen, das heute hilft, kann morgen stören.</p>
       <p>Gut zum Nachfragen: „Warum hat sich das durchgesetzt?“ und „Wäre es bei Kälte auch so?“</p><p>Als Jäger führt das Kind ein Rudel. Die Beute entwickelt sich mit: Wer gut flieht oder geschützt ist, bleibt übrig und bekommt Kinder. Gefangene Tiere verschwinden einfach, es gibt nichts Blutiges zu sehen.</p>
       <p>Was wir vereinfachen: In Wirklichkeit wählt niemand Eigenschaften aus, sie entstehen durch Zufall. Die Wesen im Spiel sind erfunden: Körper, Farbe und Lebensraum folgen den gesammelten Genen, nicht der echten Erdgeschichte. Der Satz „In echt“ zeigt, wo es die Eigenschaft wirklich gibt. Einzelne Tiere verwandeln sich nicht, und echte Veränderungen brauchen sehr viele Generationen.</p>
-      <p>Allein: Pfeiltasten oder WASD, dazu Leertaste oder Enter für die Kraft. Zu zweit: Orange spielt mit WASD und Leertaste, Lila mit den Pfeiltasten und Enter. Finger und Maus gehen auch. Die Texte sind kurz, das Spiel klappt aber auch nur mit den Bildern. Der Spielstand bleibt nur in diesem Browser. Es gibt keine Werbung und keine Datensammlung.</p>
+      <p>Allein: Pfeiltasten oder WASD, dazu Leertaste oder Enter für die Kraft. Zu zweit: Orange spielt mit WASD und Leertaste, Lila mit den Pfeiltasten und Enter. Am Tablet geht alles mit dem Finger: Allein läuft die Familie dem Finger nach. Zu zweit steuert Orange auf der linken Bildhälfte und Lila auf der rechten, jeder mit eigenem Kraft-Knopf. Über „Teilen“ oder das Browser-Menü lässt sich das Spiel zum Startbildschirm hinzufügen, dann läuft es ohne Browserleiste. Die Texte sind kurz, das Spiel klappt aber auch nur mit den Bildern. Der Spielstand bleibt nur in diesem Browser. Es gibt keine Werbung und keine Datensammlung.</p>
       <details class="versions"><summary>Version ${VERSION}: Was ist neu?</summary><ul>${VERSIONS.map(([v, d, t]) => `<li><b>${v}</b> (${d}): ${t}</li>`).join('')}</ul></details>
       <div class="row"><button id="s-reset" class="big plain">Spielstand löschen</button><button id="s-x" class="big">Alles klar</button></div>`, 'Für Erwachsene');
     let sure = false;
@@ -241,8 +247,8 @@
     if (ev.key === 'Escape') { if (!$('sheet').hidden) closeSheet(); else if (!$('tree').hidden) closeTree(); else if (!/^start/.test(app.className)) start(); return; }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const layer = !$('sheet').hidden ? $('sheet') : !$('tree').hidden ? $('tree') : app;
+    const k = keyFor(ev.code, S.two); if (!k) return; fine = true;
     if (layer === app && /^play/.test(app.className)) return;
-    const k = keyFor(ev.code, S.two); if (!k) return;
     const now = document.activeElement, inside = now?.tagName === 'BUTTON' && layer.contains(now);
     if (layer === app && pickKey && !inside) { ev.preventDefault(); if (!ev.repeat) pickKey(k); return; }
     if (k[1] === 'go') { if (ev.repeat) ev.preventDefault(); else if (!inside) { const b = layer.querySelector('.big:not(:disabled)'); if (b) { ev.preventDefault(); b.focus(); } } return; }

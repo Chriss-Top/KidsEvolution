@@ -123,22 +123,29 @@ async function runGame(cv, cfg, ui, alive) {
 
   // ---- Eingabe: Tasten, Finger, Maus
   const held = new Map(), at = ev => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+  // Zu zweit per Finger: linke Bildhälfte steuert Orange, rechte Lila. Der Finger zieht wie an einem Steuerknüppel.
+  const sticks = new Map(), pull = (k, q) => { const dx = q.x - k.x, dy = q.y - k.y, d = Math.hypot(dx, dy), m = 62; k.dx = dx / Math.max(d, m); k.dy = dy / Math.max(d, m); if (d > m * 1.5) { k.x = q.x - dx / d * m * 1.5; k.y = q.y - dy / d * m * 1.5; } if (d > 12) k.p.moved = k.p.byKey = true; };
   const steer = (p, q) => { p.moved = true; p.byKey = false; p.target.x = q.x; p.target.y = q.y; };
-  const down = e => { e.preventDefault(); const q = at(e), p = humans.filter(p => ![...held.values()].includes(p)).sort((a, b) => dist(lead(a), q) - dist(lead(b), q))[0]; if (p) { held.set(e.pointerId, p); steer(p, q); } };
-  const move = e => { const p = held.get(e.pointerId) || (!two && e.pointerType === 'mouse' && humans[0]); if (p) steer(p, at(e)); };
-  const up = e => held.delete(e.pointerId);
+  const down = e => {
+    e.preventDefault(); const q = at(e);
+    if (two && e.pointerType !== 'mouse') { const p = humans[q.x < W / 2 ? 0 : 1]; if (!p.stick) { p.stick = { p, x: q.x, y: q.y, dx: 0, dy: 0 }; sticks.set(e.pointerId, p.stick); } return; }
+    const p = humans.filter(p => ![...held.values()].includes(p)).sort((a, b) => dist(lead(a), q) - dist(lead(b), q))[0]; if (p) { held.set(e.pointerId, p); steer(p, q); } };
+  const move = e => { const k = sticks.get(e.pointerId); if (k) return pull(k, at(e)); const p = held.get(e.pointerId) || (!two && e.pointerType === 'mouse' && humans[0]); if (p) steer(p, at(e)); };
+  const up = e => { held.delete(e.pointerId); const k = sticks.get(e.pointerId); if (k) { k.p.stick = null; sticks.delete(e.pointerId); } };
   const key = e => { const k = keyFor(e.code, two); if (!k) return; e.preventDefault(); const p = humans[k[0]], on = e.type === 'keydown'; if (k[1] === 'go') { if (on && !e.repeat) fire(p); } else { p.keys[k[1]] = on; if (on) p.moved = p.byKey = true; } };
-  const blur = () => P.forEach(p => { p.keys = {}; });
+  const blur = () => { held.clear(); sticks.clear(); P.forEach(p => { p.keys = {}; p.stick = null; }); };
+  // Beim Drehen des Tablets bleibt alles im Bild
+  const turn = () => { fit(); for (const q of [...all(), ...food, ...bubbles, ...foes, ...webs, ...humans.flatMap(p => [p.target, p.cur])]) { q.x = clampX(q.x); q.y = Math.min(q.y, B - S * .45); } };
   cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); ui.power.forEach((b, i) => { b.onpointerdown = e => { e.preventDefault(); fire(humans[i]); }; });
-  const wired = [['keydown', key], ['keyup', key], ['blur', blur], ['resize', fit], ['pointerup', up], ['pointercancel', up]]; wired.forEach(([n, f]) => addEventListener(n, f));
+  const wired = [['keydown', key], ['keyup', key], ['blur', blur], ['resize', turn], ['pointerup', up], ['pointercancel', up]]; wired.forEach(([n, f]) => addEventListener(n, f));
   const off = () => wired.forEach(([n, f]) => removeEventListener(n, f));
 
   // ---- Ein Zeitschritt
   function updatePlayer(p, dt) {
     p.boost = Math.max(0, p.boost - dt); if (!p.boost) p.charge = Math.min(1, p.charge + dt / 4.5); if (!p.ai) ui.charge(p.i, p.boost ? 0 : p.charge);
     if (!p.fam.length) return;
-    const L = lead(p), run = V * .42, dx = (p.keys.r ? 1 : 0) - (p.keys.l ? 1 : 0), dy = (p.keys.d ? 1 : 0) - (p.keys.u ? 1 : 0);
-    if (dx || dy) { const n = Math.hypot(dx, dy), from = plant ? L : p.target, v = plant ? S * 1.6 : V * .62 * dt; p.target.x = from.x + dx / n * v; p.target.y = from.y + dy / n * v; p.glide = true; }
+    const L = lead(p), run = V * .42, k = p.stick, dx = k ? k.dx : (p.keys.r ? 1 : 0) - (p.keys.l ? 1 : 0), dy = k ? k.dy : (p.keys.d ? 1 : 0) - (p.keys.u ? 1 : 0);
+    if (Math.hypot(dx, dy) > .15) { const n = k ? 1 : Math.hypot(dx, dy), from = plant ? L : p.target, v = plant ? S * 1.6 : V * .62 * dt; p.target.x = from.x + dx / n * v; p.target.y = from.y + dy / n * v; p.glide = true; }
     else if (p.byKey && p.glide) { p.glide = false; if (plant) { p.target.x = L.x; p.target.y = L.y; } }
     p.target.x = clampX(p.target.x); p.target.y = clampY(p.target.y);
     if (plant) { const ex = p.target.x - p.cur.x, ey = p.target.y - p.cur.y, d = Math.hypot(ex, ey) || 1, v = Math.min(V * .85 * dt, d); p.cur.x += ex / d * v; p.cur.y += ey / d * v; foes.forEach(f => { if (f.stun <= 0 && dist(f, p.cur) < S * .8) { stun(f, 1.6); f.flee = 1.6; } }); }
@@ -290,6 +297,10 @@ async function runGame(cv, cfg, ui, alive) {
     if (plant) for (const p of humans) { const r = S * .38 + (calm ? 0 : Math.sin(t * 6) * 2); disc(p.cur.x, p.cur.y, r + 6, PCOL[p.i]); disc(p.cur.x, p.cur.y, r, '#fff'); img(prey, p.cur.x, p.cur.y, r * 1.4); }
     for (const r of rocks) if (r.t < 1.3) { const u = 1 - r.t / 1.3, x = r.x - u * W * .3, y = r.y - u * H; line(x - S * .5, y - S * 1.1, x, y, '#ffb52e', S * .3); disc(x, y, S * .27, '#6d5145'); disc(x - 5, y - 6, S * .08, '#8f6f5f'); }
     if (!plant && !over) for (const p of humans) if (p.moved) { g.strokeStyle = two ? PCOL[p.i] : 'rgba(255,255,255,.75)'; g.lineWidth = 4; g.setLineDash([10, 10]); g.lineDashOffset = -t * 30; g.beginPath(); g.arc(p.target.x, p.target.y, S * .6, 0, 7); g.stroke(); g.setLineDash([]); }
+    if (two && cfg.touch && !over) for (const p of humans) { // Steuerknüppel: erst als Hinweis, dann unter dem Finger
+      const k = p.stick; if (!k && p.moved && t > 5) continue; const sway = k || calm ? 0 : Math.sin(t * 3) * 20, x = k ? k.x : W * (p.i ? .72 : .28), y = k ? k.y : H - 110;
+      g.globalAlpha = k ? .8 : .6; disc(x, y, 62, 'rgba(255,255,255,.35)'); g.strokeStyle = PCOL[p.i]; g.lineWidth = 6; g.beginPath(); g.arc(x, y, 62, 0, 7); g.stroke(); disc(x + (k ? k.dx * 46 : sway), y + (k ? k.dy * 46 : 0), 28, PCOL[p.i]); g.globalAlpha = 1;
+    }
     for (const b of bits) {
       g.globalAlpha = Math.max(0, 1 - b.t / (b.f === 't' ? 1.1 : .8));
       if (b.f === 'h') heart(b.x, b.y, 11); else if (b.f === 'l') line(...b.line, '#fff3b8', 6, 30); else if (b.f === 't') { g.font = `800 ${Math.max(17, S * .27)}px Grandstander,sans-serif`; g.textAlign = 'center'; g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = INK; g.strokeText(b.text, b.x, b.y); g.fillStyle = b.col; g.fillText(b.text, b.x, b.y); g.textAlign = 'start'; } else disc(b.x, b.y, b.f === 'r' ? 7 : 4, b.f === 'r' ? '#6d5145' : '#fff6b8');
